@@ -1,0 +1,7 @@
+node_modules/
+_site/
+.cache/
+demo/_site/
+demo/.cache/
+.vscode/
+*.log

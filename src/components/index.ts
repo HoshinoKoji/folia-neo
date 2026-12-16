@@ -1,0 +1,297 @@
+import type MarkdownIt from "markdown-it";
+import type StateBlock from "markdown-it/lib/rules_block/state_block.mjs";
+
+export interface ComponentMeta {
+  name: string;
+  args: string;
+  title?: string;
+  flags: Set<string>;
+  id?: string;
+  date?: string;
+}
+
+export interface ComponentDefinition {
+  names: string[];
+  renderOpen: (meta: ComponentMeta) => string;
+  renderClose: (meta: ComponentMeta) => string;
+}
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function parseContainerHeader(raw: string): ComponentMeta | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const firstSpace = trimmed.search(/\s/);
+  const name = (firstSpace === -1 ? trimmed : trimmed.slice(0, firstSpace)).toLowerCase();
+  let rest = firstSpace === -1 ? "" : trimmed.slice(firstSpace + 1).trim();
+
+  let title: string | undefined;
+  const bracketTitle = /\[([^\]]+)\]/.exec(rest);
+  if (bracketTitle) {
+    title = bracketTitle[1].trim();
+    rest = rest.replace(bracketTitle[0], "").trim();
+  }
+
+  let id: string | undefined;
+  const idMatch = /#([a-zA-Z0-9_-]+)/.exec(rest);
+  if (idMatch) {
+    id = idMatch[1];
+    rest = rest.replace(idMatch[0], "").trim();
+  }
+
+  const flags = new Set<string>();
+  const leftover: string[] = [];
+  let date: string | undefined;
+
+  for (const token of rest.split(/\s+/).filter(Boolean)) {
+    if (
+      token === "collapsed" ||
+      token === "open" ||
+      token === "compact" ||
+      token === "top" ||
+      token === "left"
+    ) {
+      flags.add(token);
+    } else if (/^\d{4}[-/.]\d{1,2}(?:[-/.]\d{1,2})?$/.test(token) && !date) {
+      date = token;
+    } else {
+      leftover.push(token);
+    }
+  }
+
+  if (!title && leftover.length > 0) {
+    title = leftover.join(" ");
+  }
+
+  return { name, args: rest, title, flags, id, date };
+}
+
+const CALLOUT_LABELS: Record<string, { label: string; kind: string }> = {
+  claude: { label: "Claude", kind: "claude" },
+  deepseek: { label: "DeepSeek", kind: "deepseek" },
+  note: { label: "笔记", kind: "note" },
+  tip: { label: "提示", kind: "tip" },
+  warn: { label: "注意", kind: "warn" },
+  warning: { label: "注意", kind: "warn" },
+  quote: { label: "摘录", kind: "quote" },
+};
+
+/**
+ * Extensible component registry.
+ * Add a new entry here to support custom fenced containers like `::: my-widget`.
+ */
+export const componentRegistry: ComponentDefinition[] = [
+  // 1. Callout / AI Note cards (supports `collapsed`, `top`, `left`)
+  {
+    names: Object.keys(CALLOUT_LABELS),
+    renderOpen(meta) {
+      const preset = CALLOUT_LABELS[meta.name] ?? { label: meta.name, kind: "note" };
+      const tagText = meta.title ? `${preset.label} · ${meta.title}` : preset.label;
+      const idAttr = meta.id ? ` id="${escapeHtml(meta.id)}"` : "";
+      const accentClass = meta.flags.has("top")
+        ? " callout-accent-top"
+        : meta.flags.has("left")
+          ? " callout-accent-left"
+          : "";
+      if (meta.flags.has("collapsed")) {
+        return `<details class="callout callout-${preset.kind}${accentClass}"${idAttr}><summary class="callout-header"><span class="callout-badge">${escapeHtml(tagText)}</span><span class="callout-chevron" aria-hidden="true"></span></summary><div class="callout-body">\n`;
+      }
+      return `<aside class="callout callout-${preset.kind}${accentClass}"${idAttr}><div class="callout-header"><span class="callout-badge">${escapeHtml(tagText)}</span></div><div class="callout-body">\n`;
+    },
+    renderClose(meta) {
+      if (meta.flags.has("collapsed")) {
+        return `</div></details>\n`;
+      }
+      return `</div></aside>\n`;
+    },
+  },
+
+  // 2. Inline Timeline container (`:::: timeline` + `::: item 2026-01-29 [Title]`)
+  {
+    names: ["timeline"],
+    renderOpen(meta) {
+      const idAttr = meta.id ? ` id="${escapeHtml(meta.id)}"` : "";
+      const titleHtml = meta.title
+        ? `<div class="widget-timeline-title">${escapeHtml(meta.title)}</div>`
+        : "";
+      return `<section class="widget-timeline"${idAttr}>${titleHtml}<div class="timeline-track">\n`;
+    },
+    renderClose() {
+      return `</div></section>\n`;
+    },
+  },
+
+  {
+    names: ["item", "entry"],
+    renderOpen(meta) {
+      const autoId =
+        meta.id ?? (meta.date ? `t-${meta.date.replace(/[^0-9a-zA-Z]/g, "")}` : undefined);
+      const idAttr = autoId ? ` id="${escapeHtml(autoId)}"` : "";
+      const dateHtml = meta.date
+        ? `<span class="timeline-date-pill">${escapeHtml(meta.date)}</span>`
+        : "";
+      const titleHtml = meta.title
+        ? `<span class="timeline-item-title">${escapeHtml(meta.title)}</span>`
+        : "";
+      return `<article class="timeline-entry"${idAttr}><div class="timeline-dot" aria-hidden="true"></div><div class="timeline-card"><header class="timeline-entry-head">${dateHtml}${titleHtml}</header><div class="timeline-entry-body">\n`;
+    },
+    renderClose() {
+      return `</div></div></article>\n`;
+    },
+  },
+
+  // 3. Multi-column / Parallel text (great for Latin original + translation or model comparison)
+  {
+    names: ["columns", "parallel"],
+    renderOpen(meta) {
+      const extraClass = meta.name === "parallel" ? " widget-parallel" : "";
+      return `<div class="widget-columns${extraClass}">\n`;
+    },
+    renderClose() {
+      return `</div>\n`;
+    },
+  },
+
+  {
+    names: ["col", "column"],
+    renderOpen(meta) {
+      const labelHtml = meta.title
+        ? `<div class="widget-col-label">${escapeHtml(meta.title)}</div>`
+        : "";
+      return `<div class="widget-col">${labelHtml}<div class="widget-col-body">\n`;
+    },
+    renderClose() {
+      return `</div></div>\n`;
+    },
+  },
+
+  // 4. Native collapsible details widget
+  {
+    names: ["details"],
+    renderOpen(meta) {
+      const openAttr = meta.flags.has("open") ? " open" : "";
+      const title = meta.title ?? "展开详情";
+      return `<details class="widget-details"${openAttr}><summary>${escapeHtml(title)}</summary><div class="widget-details-body">\n`;
+    },
+    renderClose() {
+      return `</div></details>\n`;
+    },
+  },
+
+  // 5. Generic card widget
+  {
+    names: ["card"],
+    renderOpen(meta) {
+      const titleHtml = meta.title
+        ? `<div class="widget-card-title">${escapeHtml(meta.title)}</div>`
+        : "";
+      return `<div class="widget-card">${titleHtml}<div class="widget-card-body">\n`;
+    },
+    renderClose() {
+      return `</div></div>\n`;
+    },
+  },
+];
+
+const componentMap = new Map<string, ComponentDefinition>();
+for (const def of componentRegistry) {
+  for (const name of def.names) {
+    componentMap.set(name, def);
+  }
+}
+
+/**
+ * Markdown-it block rule for nested fenced containers (`:::`, `::::`, ...).
+ */
+export function registerComponentsPlugin(md: MarkdownIt): void {
+  md.block.ruler.before(
+    "fence",
+    "hoshino_container",
+    (state: StateBlock, startLine: number, endLine: number, silent: boolean) => {
+      const startPos = state.bMarks[startLine] + state.tShift[startLine];
+      const maxPos = state.eMarks[startLine];
+      const lineText = state.src.slice(startPos, maxPos);
+
+      const openMatch = /^(:{3,})\s*(.+)$/.exec(lineText);
+      if (!openMatch) return false;
+
+      const markerLen = openMatch[1].length;
+      const meta = parseContainerHeader(openMatch[2]);
+      if (!meta) return false;
+
+      const def = componentMap.get(meta.name);
+      if (!def) return false;
+
+      if (silent) return true;
+
+      let nextLine = startLine + 1;
+      let autoClosed = false;
+      let depth = 1;
+
+      while (nextLine < endLine) {
+        const pos = state.bMarks[nextLine] + state.tShift[nextLine];
+        const max = state.eMarks[nextLine];
+        const current = state.src.slice(pos, max).trim();
+
+        const nestedOpen = /^(:{3,})\s*\S/.exec(current);
+        const closeMatch = /^(:{3,})\s*$/.exec(current);
+
+        if (nestedOpen && nestedOpen[1].length >= markerLen) {
+          depth++;
+        } else if (closeMatch && closeMatch[1].length >= markerLen) {
+          depth--;
+          if (depth === 0) {
+            autoClosed = true;
+            break;
+          }
+        }
+        nextLine++;
+      }
+
+      const oldParent = state.parentType;
+      const oldLineMax = state.lineMax;
+      state.parentType = "container" as StateBlock["parentType"];
+      state.lineMax = nextLine;
+
+      const openToken = state.push("hoshino_container_open", "div", 1);
+      openToken.markup = openMatch[1];
+      openToken.block = true;
+      openToken.meta = { def, meta };
+      openToken.map = [startLine, nextLine];
+
+      state.md.block.tokenize(state, startLine + 1, nextLine);
+
+      const closeToken = state.push("hoshino_container_close", "div", -1);
+      closeToken.markup = openMatch[1];
+      closeToken.block = true;
+      closeToken.meta = { def, meta };
+
+      state.parentType = oldParent;
+      state.lineMax = oldLineMax;
+      state.line = nextLine + (autoClosed ? 1 : 0);
+      return true;
+    },
+  );
+
+  md.renderer.rules.hoshino_container_open = (tokens, idx) => {
+    const { def, meta } = tokens[idx].meta as {
+      def: ComponentDefinition;
+      meta: ComponentMeta;
+    };
+    return def.renderOpen(meta);
+  };
+
+  md.renderer.rules.hoshino_container_close = (tokens, idx) => {
+    const { def, meta } = tokens[idx].meta as {
+      def: ComponentDefinition;
+      meta: ComponentMeta;
+    };
+    return def.renderClose(meta);
+  };
+}

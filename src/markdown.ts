@@ -1,0 +1,678 @@
+import hljs from "highlight.js";
+import katex from "katex";
+import MarkdownIt from "markdown-it";
+import type StateBlock from "markdown-it/lib/rules_block/state_block.mjs";
+import type StateInline from "markdown-it/lib/rules_inline/state_inline.mjs";
+import { parseDiagramInfo, renderDiagramBlock } from "./cetz.ts";
+import { registerComponentsPlugin } from "./components/index.ts";
+import type { AnchorTarget, TocItem } from "./types.ts";
+
+export interface RenderMarkdownOptions {
+  filePath: string;
+  pageSlug: string;
+  pageUrl: string;
+  pageTitle: string;
+  macros: Record<string, string>;
+  anchorIndex: Map<string, AnchorTarget>;
+  cacheDir: string;
+  publicDir: string;
+  isTimelineLayout?: boolean;
+  /** Pass 1 collects anchors only; Pass 2 resolves links & warnings */
+  collectOnly?: boolean;
+}
+
+export interface RenderMarkdownResult {
+  html: string;
+  toc: TocItem[];
+  anchors: AnchorTarget[];
+  outboundLinks: { targetId: string; fromAnchor?: string; fromLabel?: string }[];
+  hasInlineNotes: boolean;
+  warnings: string[];
+}
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/**
+ * Extract Chinese/ISO date ID from heading text like "【2026年1月29日】" or "2026-01-29".
+ */
+export function extractDateId(text: string): { id: string; display: string } | null {
+  const zh = /(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/.exec(text);
+  if (zh) {
+    const y = zh[1];
+    const m = zh[2].padStart(2, "0");
+    const d = zh[3].padStart(2, "0");
+    return { id: `${y}${m}${d}`, display: `${y}-${m}-${d}` };
+  }
+  const iso = /\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/.exec(text);
+  if (iso) {
+    const y = iso[1];
+    const m = iso[2].padStart(2, "0");
+    const d = iso[3].padStart(2, "0");
+    return { id: `${y}${m}${d}`, display: `${y}-${m}-${d}` };
+  }
+  return null;
+}
+
+export function slugifyHeading(text: string): string {
+  const dateInfo = extractDateId(text);
+  if (dateInfo) return dateInfo.id;
+  const cleaned = text
+    .trim()
+    .toLowerCase()
+    .replace(/[`*_~<>【】\[\]()"'.,:;!?/\\]+/g, "")
+    .replace(/\s+/g, "-");
+  return cleaned || "section";
+}
+
+function renderLatex(
+  latex: string,
+  displayMode: boolean,
+  macros: Record<string, string>,
+  filePath: string,
+  warnings: string[],
+  collectOnly: boolean,
+): string {
+  if (collectOnly) return "";
+  try {
+    // Clone macros per render so \gdef cannot leak unexpectedly across unrelated pages
+    return katex.renderToString(latex.trim(), {
+      displayMode,
+      macros: { ...macros },
+      throwOnError: true,
+      strict: "ignore",
+      trust: true,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    warnings.push(`[katex] ${filePath}: ${msg} | tex="${latex.trim().slice(0, 80)}"`);
+    return katex.renderToString(latex.trim(), {
+      displayMode,
+      macros: { ...macros },
+      throwOnError: false,
+      strict: "ignore",
+      trust: true,
+    });
+  }
+}
+
+/**
+ * Inline & block KaTeX plugin tuned for CJK + English academic prose.
+ */
+function registerMathPlugin(
+  md: MarkdownIt,
+  macros: Record<string, string>,
+  filePath: string,
+  warnings: string[],
+  collectOnly: boolean,
+): void {
+  // Block math: $$ ... $$ (single-line or multi-line)
+  md.block.ruler.before(
+    "fence",
+    "math_block",
+    (state: StateBlock, startLine: number, endLine: number, silent: boolean) => {
+      const startPos = state.bMarks[startLine] + state.tShift[startLine];
+      const maxPos = state.eMarks[startLine];
+      const firstLine = state.src.slice(startPos, maxPos).trim();
+
+      if (!firstLine.startsWith("$$")) return false;
+      if (silent) return true;
+
+      // Single-line $$ ... $$
+      if (firstLine.length > 4 && firstLine.endsWith("$$")) {
+        const token = state.push("math_block", "div", 0);
+        token.block = true;
+        token.content = firstLine.slice(2, -2);
+        token.map = [startLine, startLine + 1];
+        state.line = startLine + 1;
+        return true;
+      }
+
+      let nextLine = startLine + 1;
+      let foundClose = false;
+      const lines: string[] = [];
+      const afterOpen = firstLine.slice(2).trim();
+      if (afterOpen) lines.push(afterOpen);
+
+      while (nextLine < endLine) {
+        const pos = state.bMarks[nextLine] + state.tShift[nextLine];
+        const max = state.eMarks[nextLine];
+        const line = state.src.slice(pos, max);
+        const trimmed = line.trim();
+
+        if (trimmed.endsWith("$$")) {
+          const beforeClose = trimmed.slice(0, -2).trim();
+          if (beforeClose) lines.push(beforeClose);
+          foundClose = true;
+          break;
+        }
+        lines.push(line);
+        nextLine++;
+      }
+
+      if (!foundClose) return false;
+
+      const token = state.push("math_block", "div", 0);
+      token.block = true;
+      token.content = lines.join("\n");
+      token.map = [startLine, nextLine + 1];
+      state.line = nextLine + 1;
+      return true;
+    },
+  );
+
+  // Inline math: $ ... $
+  md.inline.ruler.after("escape", "math_inline", (state: StateInline, silent: boolean) => {
+    const start = state.pos;
+    if (state.src.charCodeAt(start) !== 0x24 /* $ */) return false;
+    if (state.src.charCodeAt(start + 1) === 0x24) return false; // $$ handled as block
+
+    const prevChar = start > 0 ? state.src[start - 1] : "";
+    if (prevChar === "\\") return false;
+
+    let pos = start + 1;
+    // Do not treat "$ 100" currency spacing as inline math
+    if (pos < state.posMax && /\s/.test(state.src[pos])) return false;
+
+    while (pos < state.posMax) {
+      const ch = state.src.charCodeAt(pos);
+      if (ch === 0x5c /* \ */) {
+        pos += 2;
+        continue;
+      }
+      if (ch === 0x24 /* $ */) {
+        // Avoid matching before a space right inside closing $
+        if (pos > start + 1 && !/\s/.test(state.src[pos - 1])) {
+          const content = state.src.slice(start + 1, pos);
+          // Heuristic: avoid "$10 ... $20" currency pair when purely digits at start
+          if (/^\d+(?:\.\d+)?\s/.test(content) && !/[\\_^={}]/.test(content)) {
+            return false;
+          }
+          if (!silent) {
+            const token = state.push("math_inline", "span", 0);
+            token.content = content;
+          }
+          state.pos = pos + 1;
+          return true;
+        }
+      }
+      pos++;
+    }
+    return false;
+  });
+
+  md.renderer.rules.math_inline = (tokens, idx) =>
+    `<span class="math-inline">${renderLatex(
+      tokens[idx].content,
+      false,
+      macros,
+      filePath,
+      warnings,
+      collectOnly,
+    )}</span>`;
+
+  md.renderer.rules.math_block = (tokens, idx) =>
+    `<div class="math-block">${renderLatex(
+      tokens[idx].content,
+      true,
+      macros,
+      filePath,
+      warnings,
+      collectOnly,
+    )}</div>\n`;
+}
+
+/**
+ * Inline note plugin for classical Chinese annotations: `〈...〉`.
+ * Runs as a core pass over plain `text` tokens so inline code and math are untouched.
+ */
+function registerInlineNotePlugin(
+  md: MarkdownIt,
+  onFound: () => void,
+): void {
+  md.core.ruler.after("inline", "classical_inline_note", (state) => {
+    for (const blockTok of state.tokens) {
+      if (blockTok.type !== "inline" || !blockTok.children) continue;
+      const nextChildren: typeof blockTok.children = [];
+
+      for (const child of blockTok.children) {
+        if (child.type !== "text" || !child.content.includes("〈")) {
+          nextChildren.push(child);
+          continue;
+        }
+
+        const src = child.content;
+        let cursor = 0;
+        while (cursor < src.length) {
+          const openIdx = src.indexOf("〈", cursor);
+          if (openIdx === -1) {
+            const tail = new state.Token("text", "", 0);
+            tail.content = src.slice(cursor);
+            nextChildren.push(tail);
+            break;
+          }
+
+          if (openIdx > cursor) {
+            const head = new state.Token("text", "", 0);
+            head.content = src.slice(cursor, openIdx);
+            nextChildren.push(head);
+          }
+
+          let depth = 1;
+          let pos = openIdx + 1;
+          while (pos < src.length && depth > 0) {
+            if (src[pos] === "〈") depth++;
+            else if (src[pos] === "〉") depth--;
+            pos++;
+          }
+
+          if (depth !== 0) {
+            const rest = new state.Token("text", "", 0);
+            rest.content = src.slice(openIdx);
+            nextChildren.push(rest);
+            break;
+          }
+
+          onFound();
+          const noteTok = new state.Token("classical_inline_note", "span", 0);
+          noteTok.content = src.slice(openIdx + 1, pos - 1);
+          nextChildren.push(noteTok);
+          cursor = pos;
+        }
+      }
+
+      blockTok.children = nextChildren;
+    }
+  });
+
+  md.renderer.rules.classical_inline_note = (tokens, idx) => {
+    const body = escapeHtml(tokens[idx].content);
+    return `<span class="inline-note" data-inline-note title="点击切换展开/收起夹注"><span class="inline-note-marker" aria-hidden="true">注</span><span class="inline-note-text">〈${body}〉</span></span>`;
+  };
+}
+
+/**
+ * Footnotes: inline `[^id]` and block definitions `[^id]: text`.
+ */
+function extractFootnotes(raw: string): {
+  body: string;
+  footnotes: Map<string, string>;
+} {
+  const footnotes = new Map<string, string>();
+  const lines = raw.split("\n");
+  const kept: string[] = [];
+  let inFence = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      kept.push(line);
+      continue;
+    }
+    if (!inFence) {
+      const defMatch = /^\[\^([a-zA-Z0-9_-]+)\]:\s*(.*)$/.exec(line);
+      if (defMatch) {
+        const id = defMatch[1];
+        const parts = [defMatch[2]];
+        while (i + 1 < lines.length && /^(?: {2,}|\t)\S/.test(lines[i + 1])) {
+          i++;
+          parts.push(lines[i].trim());
+        }
+        footnotes.set(id, parts.join(" "));
+        continue;
+      }
+    }
+    kept.push(line);
+  }
+
+  return { body: kept.join("\n"), footnotes };
+}
+
+/**
+ * Convert `layout: timeline` HTML where `<h2>` entries become visual timeline nodes.
+ */
+function wrapTimelineEntries(html: string): string {
+  // Split at top-level <h2> tags while keeping any intro content before the first <h2>
+  const parts = html.split(/(?=<h2\b[^>]*>)/);
+  if (parts.length <= 1) return html;
+
+  const intro = parts[0].trim();
+  const entries = parts.slice(1).map((chunk) => {
+    const headMatch = /^<h2\b([^>]*)>([\s\S]*?)<\/h2>([\s\S]*)$/.exec(chunk);
+    if (!headMatch) return chunk;
+    const attrs = headMatch[1];
+    const headingInner = headMatch[2];
+    const bodyHtml = headMatch[3].trim();
+
+    const idMatch = /\bid="([^"]+)"/.exec(attrs);
+    const entryId = idMatch ? idMatch[1] : "";
+    const plainHeading = headingInner.replace(/<[^>]+>/g, "").trim();
+    const dateInfo = extractDateId(plainHeading);
+    const pill = dateInfo ? dateInfo.display : plainHeading.replace(/^【|】$/g, "");
+    const extraTitle =
+      dateInfo && plainHeading.replace(/【?\d{4}年\d{1,2}月\d{1,2}日】?/, "").trim()
+        ? plainHeading.replace(/【?\d{4}年\d{1,2}月\d{1,2}日】?/, "").trim()
+        : "";
+
+    const anchorLink = entryId
+      ? `<a class="heading-anchor" href="#${entryId}" aria-label="锚点链接">#</a>`
+      : "";
+
+    return [
+      `<article class="timeline-entry"${entryId ? ` id="${entryId}"` : ""}>`,
+      `<div class="timeline-dot" aria-hidden="true"></div>`,
+      `<div class="timeline-card">`,
+      `<header class="timeline-entry-head">`,
+      `<span class="timeline-date-pill">${escapeHtml(pill)}</span>`,
+      extraTitle ? `<span class="timeline-item-title">${escapeHtml(extraTitle)}</span>` : "",
+      anchorLink,
+      `</header>`,
+      `<div class="timeline-entry-body">${bodyHtml}</div>`,
+      `</div>`,
+      `</article>`,
+    ].join("");
+  });
+
+  return [
+    intro ? `<div class="timeline-intro">${intro}</div>` : "",
+    `<div class="page-timeline"><div class="timeline-track">${entries.join("\n")}</div></div>`,
+  ].join("\n");
+}
+
+export function renderMarkdown(
+  rawBody: string,
+  options: RenderMarkdownOptions,
+): RenderMarkdownResult {
+  const warnings: string[] = [];
+  const toc: TocItem[] = [];
+  const anchors: AnchorTarget[] = [];
+  const outboundLinks: { targetId: string; fromAnchor?: string; fromLabel?: string }[] = [];
+  const usedIds = new Set<string>();
+  let hasInlineNotes = false;
+
+  const { body, footnotes } = extractFootnotes(rawBody);
+  const footnoteOrder: string[] = [];
+
+  const md = new MarkdownIt({
+    html: true,
+    linkify: true,
+    typographer: false,
+    highlight(code, lang) {
+      if (lang && hljs.getLanguage(lang)) {
+        try {
+          return hljs.highlight(code, { language: lang, ignoreIllegals: true }).value;
+        } catch {
+          // fall through
+        }
+      }
+      return escapeHtml(code);
+    },
+  });
+
+  registerComponentsPlugin(md);
+  registerMathPlugin(md, options.macros, options.filePath, warnings, !!options.collectOnly);
+  registerInlineNotePlugin(md, () => {
+    hasInlineNotes = true;
+  });
+
+  // Inline wikilink [[target]] or [[target|label]]
+  md.inline.ruler.before("link", "wikilink", (state: StateInline, silent: boolean) => {
+    const start = state.pos;
+    if (state.src.slice(start, start + 2) !== "[[") return false;
+    const end = state.src.indexOf("]]", start + 2);
+    if (end === -1) return false;
+    const inner = state.src.slice(start + 2, end).trim();
+    if (!inner || inner.includes("\n")) return false;
+
+    if (!silent) {
+      const token = state.push("wikilink", "a", 0);
+      token.content = inner;
+    }
+    state.pos = end + 2;
+    return true;
+  });
+
+  // Inline anchor marker `{#custom-id}` inside list items / paragraphs
+  md.inline.ruler.after("emphasis", "inline_anchor", (state: StateInline, silent: boolean) => {
+    const start = state.pos;
+    if (state.src.slice(start, start + 2) !== "{#") return false;
+    const m = /^\{#([a-zA-Z0-9_-]+)\}/.exec(state.src.slice(start));
+    if (!m) return false;
+    if (!silent) {
+      const token = state.push("inline_anchor", "span", 0);
+      token.content = m[1];
+    }
+    state.pos = start + m[0].length;
+    return true;
+  });
+
+  // Inline footnote ref `[^id]`
+  md.inline.ruler.after("inline_anchor", "footnote_ref", (state: StateInline, silent: boolean) => {
+    const start = state.pos;
+    if (state.src.slice(start, start + 2) !== "[^") return false;
+    const m = /^\[\^([a-zA-Z0-9_-]+)\]/.exec(state.src.slice(start));
+    if (!m) return false;
+    const id = m[1];
+    if (!footnotes.has(id)) return false;
+    if (!silent) {
+      if (!footnoteOrder.includes(id)) footnoteOrder.push(id);
+      const token = state.push("footnote_ref", "sup", 0);
+      token.content = id;
+    }
+    state.pos = start + m[0].length;
+    return true;
+  });
+
+  // Intercept fenced blocks for cetz / typst diagrams
+  const defaultFence = md.renderer.rules.fence;
+  md.renderer.rules.fence = (tokens, idx, mdOpts, env, self) => {
+    const token = tokens[idx];
+    const diagramMeta = parseDiagramInfo(token.info);
+    if (diagramMeta) {
+      if (options.collectOnly) return "";
+      return renderDiagramBlock(diagramMeta, token.content, {
+        cacheDir: options.cacheDir,
+        publicDir: options.publicDir,
+        filePath: options.filePath,
+      });
+    }
+    const langLabel = token.info.trim().split(/\s+/)[0];
+    const rendered = defaultFence
+      ? defaultFence(tokens, idx, mdOpts, env, self)
+      : self.renderToken(tokens, idx, mdOpts);
+    if (langLabel) {
+      return `<div class="code-block" data-lang="${escapeHtml(langLabel)}"><span class="code-lang">${escapeHtml(langLabel)}</span>${rendered}</div>`;
+    }
+    return `<div class="code-block">${rendered}</div>`;
+  };
+
+  // Track current heading section so outbound links know which entry cited them
+  let currentSectionAnchor: string | undefined;
+  let currentSectionLabel: string | undefined;
+
+  const ensureUniqueId = (base: string): string => {
+    let candidate = base;
+    let n = 2;
+    while (usedIds.has(candidate)) {
+      candidate = `${base}-${n++}`;
+    }
+    usedIds.add(candidate);
+    return candidate;
+  };
+
+  // Pre-scan tokens for headings + inline anchors
+  const env: Record<string, unknown> = {};
+  const tokens = md.parse(body, env);
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (tok.type === "heading_open") {
+      const level = Number(tok.tag.slice(1));
+      const inlineTok = tokens[i + 1];
+      if (inlineTok && inlineTok.type === "inline") {
+        let customId: string | undefined;
+        const explicitMatch = /\s*\{#([a-zA-Z0-9_-]+)\}\s*$/.exec(inlineTok.content);
+        if (explicitMatch) {
+          customId = explicitMatch[1];
+          inlineTok.content = inlineTok.content.slice(0, explicitMatch.index).trim();
+          // Re-tokenize heading children without the trailing {#id}
+          inlineTok.children = [];
+          md.inline.parse(inlineTok.content, md, env, inlineTok.children);
+        }
+
+        const plainText = inlineTok.content
+          .replace(/\$[^$]+\$/g, (m) => m.slice(1, -1))
+          .replace(/[*_`]/g, "")
+          .trim();
+        const dateInfo = extractDateId(plainText);
+        const primaryId = ensureUniqueId(customId ?? slugifyHeading(plainText));
+
+        tok.attrSet("id", primaryId);
+        tok.meta = { headingId: primaryId, plainText, level };
+
+        const displayLabel = dateInfo ? dateInfo.display : plainText;
+        toc.push({
+          id: primaryId,
+          text: plainText.replace(/^【|】$/g, ""),
+          level,
+          dateLabel: dateInfo?.display,
+        });
+
+        anchors.push({
+          id: primaryId,
+          pageSlug: options.pageSlug,
+          pageUrl: options.pageUrl,
+          pageTitle: options.pageTitle,
+          label: displayLabel,
+        });
+
+        // Also register standardized date alias if customId differs from YYYYMMDD
+        if (dateInfo && dateInfo.id !== primaryId) {
+          anchors.push({
+            id: dateInfo.id,
+            pageSlug: options.pageSlug,
+            pageUrl: `${options.pageUrl}#${primaryId}`,
+            pageTitle: options.pageTitle,
+            label: dateInfo.display,
+          });
+        }
+      }
+    } else if (tok.type === "inline" && tok.children) {
+      for (const child of tok.children) {
+        if (child.type === "inline_anchor") {
+          const anchorId = child.content;
+          const cleanLabel = tok.content
+            .replace(/\{#[a-zA-Z0-9_-]+\}/g, "")
+            .replace(/[*_`]/g, "")
+            .trim()
+            .slice(0, 48);
+          anchors.push({
+            id: anchorId,
+            pageSlug: options.pageSlug,
+            pageUrl: options.pageUrl,
+            pageTitle: options.pageTitle,
+            label: cleanLabel || anchorId,
+          });
+        }
+      }
+    }
+  }
+
+  // Heading renderer with anchor link + section context tracking
+  md.renderer.rules.heading_open = (toks, idx, mdOpts, _env, self) => {
+    const tok = toks[idx];
+    const meta = tok.meta as { headingId?: string; plainText?: string; level?: number } | undefined;
+    if (meta?.headingId) {
+      currentSectionAnchor = meta.headingId;
+      currentSectionLabel = meta.plainText?.replace(/^【|】$/g, "");
+    }
+    return self.renderToken(toks, idx, mdOpts);
+  };
+
+  md.renderer.rules.heading_close = (toks, idx, mdOpts, _env, self) => {
+    // Walk back to matching heading_open
+    let openIdx = idx - 1;
+    while (openIdx >= 0 && toks[openIdx].type !== "heading_open") openIdx--;
+    const openTok = toks[openIdx];
+    const id = openTok?.attrGet("id");
+    const level = openTok ? Number(openTok.tag.slice(1)) : 2;
+    const anchorHtml =
+      id && !(options.isTimelineLayout && level === 2)
+        ? ` <a class="heading-anchor" href="#${escapeHtml(id)}" aria-label="锚点链接">#</a>`
+        : "";
+    return `${anchorHtml}${self.renderToken(toks, idx, mdOpts)}`;
+  };
+
+  md.renderer.rules.inline_anchor = (toks, idx) => {
+    const id = escapeHtml(toks[idx].content);
+    return `<span class="inline-anchor" id="${id}"></span>`;
+  };
+
+  md.renderer.rules.footnote_ref = (toks, idx) => {
+    const id = toks[idx].content;
+    const num = footnoteOrder.indexOf(id) + 1;
+    return `<sup class="footnote-ref" id="fnref-${escapeHtml(id)}"><a href="#fn-${escapeHtml(id)}">[${num}]</a></sup>`;
+  };
+
+  md.renderer.rules.wikilink = (toks, idx) => {
+    const raw = toks[idx].content;
+    const pipeIdx = raw.indexOf("|");
+    const targetId = (pipeIdx === -1 ? raw : raw.slice(0, pipeIdx)).trim();
+    const customLabel = pipeIdx === -1 ? undefined : raw.slice(pipeIdx + 1).trim();
+
+    outboundLinks.push({
+      targetId,
+      fromAnchor: currentSectionAnchor,
+      fromLabel: currentSectionLabel,
+    });
+
+    if (options.collectOnly) return "";
+
+    const resolved = options.anchorIndex.get(targetId);
+    if (!resolved) {
+      warnings.push(`[wikilink] ${options.filePath}: unresolved target "[[${raw}]]"`);
+      return `<span class="wikilink wikilink-broken" title="未找到目标 ${escapeHtml(targetId)}">${escapeHtml(customLabel ?? targetId)}</span>`;
+    }
+
+    const href = resolved.pageUrl.includes("#")
+      ? resolved.pageUrl
+      : resolved.pageSlug === options.pageSlug
+        ? `#${resolved.id}`
+        : `${resolved.pageUrl}#${resolved.id}`;
+    const label = customLabel ?? resolved.label;
+    return `<a class="wikilink" href="${escapeHtml(href)}" data-target="${escapeHtml(resolved.id)}">${escapeHtml(label)}</a>`;
+  };
+
+  let html = md.renderer.render(tokens, md.options, env);
+
+  if (options.isTimelineLayout && !options.collectOnly) {
+    html = wrapTimelineEntries(html);
+  }
+
+  // Render footnotes section if any were referenced
+  if (!options.collectOnly && footnoteOrder.length > 0) {
+    const items = footnoteOrder
+      .map((id, i) => {
+        const fnContent = footnotes.get(id) ?? "";
+        const rendered = md.renderInline(fnContent);
+        return `<li id="fn-${escapeHtml(id)}"><span class="fn-num">${i + 1}.</span> <span class="fn-body">${rendered}</span> <a class="fn-backref" href="#fnref-${escapeHtml(id)}" aria-label="返回正文">↩</a></li>`;
+      })
+      .join("\n");
+    html += `\n<section class="footnotes-block" aria-label="脚注"><h3>脚注</h3><ol>${items}</ol></section>\n`;
+  }
+
+  return {
+    html,
+    toc,
+    anchors,
+    outboundLinks,
+    hasInlineNotes,
+    warnings,
+  };
+}

@@ -1,0 +1,25 @@
+{
+  "name": "folia-neo",
+  "version": "0.1.0",
+  "description": "A lightweight Bun-powered fluid static notes engine with 3-tier KaTeX macros, pastel themes, timelines, widgets, and embedded CeTZ diagrams.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "bun run src/build.ts --root demo",
+    "dev": "bun run src/dev.ts --root demo",
+    "check": "bun run src/build.ts --root demo --check",
+    "typecheck": "bunx --bun tsc --noEmit"
+  },
+  "dependencies": {
+    "highlight.js": "^11.11.1",
+    "js-yaml": "^4.1.0",
+    "katex": "^0.16.21",
+    "markdown-it": "^14.1.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/js-yaml": "^4.0.9",
+    "@types/katex": "^0.16.7",
+    "@types/markdown-it": "^14.1.2"
+  }
+}

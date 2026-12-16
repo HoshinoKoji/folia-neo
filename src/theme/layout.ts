@@ -1,0 +1,263 @@
+import type { NavGroup, PageRecord, SiteConfig } from "../types.ts";
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function joinBase(basePath: string, rel: string): string {
+  if (/^https?:\/\//i.test(rel) || rel.startsWith("data:")) return rel;
+  const cleanRel = rel.replace(/^\/+/, "");
+  return `${basePath}${cleanRel}`;
+}
+
+export interface RenderPageOptions {
+  page: PageRecord;
+  site: SiteConfig;
+  navGroups: NavGroup[];
+  prevPage?: PageRecord;
+  nextPage?: PageRecord;
+  hasCustomFontsCss: boolean;
+  hasFavicon: boolean;
+  devLiveReload?: boolean;
+  homeCardsHtml?: string;
+}
+
+export function renderPageHtml(opts: RenderPageOptions): string {
+  const { page, site, navGroups, prevPage, nextPage } = opts;
+  const fm = page.frontmatter;
+  const base = site.basePath;
+  const isHome = fm.layout === "home";
+  const showToc = !isHome && page.toc.length > 0;
+
+  const pageTitle = isHome ? site.title : `${fm.title} · ${site.title}`;
+  const description = fm.description ?? fm.subtitle ?? site.description;
+
+  const navHtml = navGroups
+    .map((group) => {
+      const items = group.items
+        .map((item) => {
+          const active = item.slug === page.slug ? " active" : "";
+          const badge = item.badge
+            ? `<span class="nav-badge">${escapeHtml(item.badge)}</span>`
+            : "";
+          return `<li><a class="nav-link${active}" href="${escapeHtml(item.url)}"><span>${escapeHtml(item.title)}</span>${badge}</a></li>`;
+        })
+        .join("\n");
+      return `<div class="nav-group"><div class="nav-group-title">${escapeHtml(group.title)}</div><ul class="nav-list">${items}</ul></div>`;
+    })
+    .join("\n");
+
+  let mascotHtml = "";
+  if (site.mascot !== false && site.mascot?.enabled !== false) {
+    const m = site.mascot ?? {};
+    const imgSrc = joinBase(base, m.image ?? "assets/mascot-default.webp");
+    const alt = m.alt ?? "Folia Neo Mascot";
+    const label = m.label ?? "Folia Neo";
+    const sublabel = m.sublabel ?? "";
+    const quotesJson = escapeHtml(JSON.stringify(m.quotes ?? []));
+    mascotHtml = `<div class="sidebar-mascot" data-mascot data-quotes="${quotesJson}">
+      <div class="mascot-bubble" role="status" aria-live="polite"></div>
+      <button class="mascot-btn" type="button" title="戳一戳">
+        <img class="mascot-img" src="${escapeHtml(imgSrc)}" alt="${escapeHtml(alt)}" loading="lazy" />
+        <span class="mascot-meta">
+          <span class="mascot-label">${escapeHtml(label)}</span>
+          ${sublabel ? `<span class="mascot-sublabel">${escapeHtml(sublabel)}</span>` : ""}
+        </span>
+      </button>
+    </div>`;
+  }
+
+  const tocHtml = showToc
+    ? `<aside class="toc-col" aria-label="本页大纲">
+        <div class="toc-title">本页目录</div>
+        <ul class="toc-list">
+          ${page.toc
+            .filter((t) => t.level >= 2 && t.level <= 4)
+            .map(
+              (t) =>
+                `<li class="toc-item level-${t.level}"><a href="#${escapeHtml(t.id)}">${escapeHtml(t.text)}</a></li>`,
+            )
+            .join("\n")}
+        </ul>
+      </aside>`
+    : "";
+
+  const metaBits: string[] = [];
+  if (fm.date) metaBits.push(`<span>写于 ${escapeHtml(fm.date)}</span>`);
+  if (fm.updated) metaBits.push(`<span>更新于 ${escapeHtml(fm.updated)}</span>`);
+  if (!isHome) metaBits.push(`<span>约 ${page.wordCount} 字</span>`);
+  if (fm.tags && fm.tags.length > 0) {
+    metaBits.push(
+      ...fm.tags.map((t) => `<span class="tag-pill">${escapeHtml(t)}</span>`),
+    );
+  }
+  const metaHtml =
+    metaBits.length > 0 ? `<div class="page-meta">${metaBits.join("")}</div>` : "";
+
+  let headerHtml: string;
+  if (fm.banner) {
+    const isGradient = fm.banner === "gradient";
+    const styleClass = fm.bannerStyle === "bleed" ? " banner-bleed" : "";
+    const imageClass = isGradient ? "" : " has-image";
+    const imgHtml = isGradient
+      ? ""
+      : `<div class="banner-media"><img src="${escapeHtml(joinBase(base, fm.banner))}" alt="" style="object-position:${escapeHtml(fm.bannerPosition ?? "center center")}" /></div>`;
+    const captionHtml = fm.bannerCaption
+      ? `<div class="banner-caption">${escapeHtml(fm.bannerCaption)}</div>`
+      : "";
+    headerHtml = `<header class="page-banner${styleClass}${imageClass}">
+      ${imgHtml}
+      <div class="banner-content">
+        <h1 class="banner-title">${escapeHtml(fm.title)}</h1>
+        ${fm.subtitle ? `<p class="banner-subtitle">${escapeHtml(fm.subtitle)}</p>` : ""}
+        ${metaHtml}
+        ${captionHtml}
+      </div>
+    </header>`;
+  } else {
+    headerHtml = `<header class="page-header">
+      <h1 class="page-title">${escapeHtml(fm.title)}</h1>
+      ${fm.subtitle ? `<p class="page-subtitle">${escapeHtml(fm.subtitle)}</p>` : ""}
+      ${metaHtml}
+    </header>`;
+  }
+
+  const backlinksHtml =
+    page.backlinks.length > 0
+      ? `<section class="backlinks-panel" aria-label="反向引用">
+          <h2 class="backlinks-title">引用了本页的记录（${page.backlinks.length}）</h2>
+          <ul class="backlinks-list">
+            ${page.backlinks
+              .map((b) => {
+                const href = b.fromAnchor ? `${b.fromUrl}#${b.fromAnchor}` : b.fromUrl;
+                const text = b.fromLabel ? `${b.fromTitle} · ${b.fromLabel}` : b.fromTitle;
+                return `<li><a href="${escapeHtml(href)}"><span>↩</span><span>${escapeHtml(text)}</span></a></li>`;
+              })
+              .join("\n")}
+          </ul>
+        </section>`
+      : "";
+
+  const pagerHtml =
+    !isHome && (prevPage || nextPage)
+      ? `<nav class="pager" aria-label="前后篇章">
+          ${
+            prevPage
+              ? `<a class="pager-link pager-prev" href="${escapeHtml(prevPage.url)}"><span class="pager-dir">← 上一篇</span><span class="pager-title">${escapeHtml(prevPage.frontmatter.title)}</span></a>`
+              : "<span></span>"
+          }
+          ${
+            nextPage
+              ? `<a class="pager-link pager-next" href="${escapeHtml(nextPage.url)}"><span class="pager-dir">下一篇 →</span><span class="pager-title">${escapeHtml(nextPage.frontmatter.title)}</span></a>`
+              : ""
+          }
+        </nav>`
+      : "";
+
+  const themeOptionsHtml = site.themes
+    .map(
+      (t) =>
+        `<button class="theme-option" type="button" data-theme-option="${escapeHtml(t.id)}">` +
+        `<span class="theme-swatch" style="background:linear-gradient(135deg,${t.swatch[0]} 50%,${t.swatch[1]} 50%)"></span>` +
+        `<span>${escapeHtml(t.label)}</span>` +
+        `</button>`,
+    )
+    .join("");
+
+  const notesToggleHtml = page.hasInlineNotes
+    ? `<button class="icon-btn" id="notes-toggle" type="button" aria-pressed="false" title="展开或折叠古籍夹注">夹注</button>`
+    : "";
+
+  const customFontsLink = opts.hasCustomFontsCss
+    ? `<link rel="stylesheet" href="${escapeHtml(joinBase(base, "assets/fonts.css"))}" />`
+    : "";
+
+  const faviconLink = opts.hasFavicon
+    ? `<link rel="icon" href="${escapeHtml(joinBase(base, "favicon.ico"))}" />`
+    : `<link rel="icon" type="image/png" href="${escapeHtml(joinBase(base, "assets/favicon.png"))}" />`;
+
+  const liveReloadScript = opts.devLiveReload
+    ? `<script>(() => { const es = new EventSource("/__reload"); es.onmessage = () => location.reload(); })();</script>`
+    : "";
+
+  return `<!DOCTYPE html>
+<html lang="${escapeHtml(site.lang)}" data-theme="${escapeHtml(fm.theme ?? site.defaultTheme)}" data-default-theme="${escapeHtml(site.defaultTheme)}" data-page-theme="${escapeHtml(fm.theme ?? "")}" data-base-path="${escapeHtml(base)}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${escapeHtml(pageTitle)}</title>
+  <meta name="description" content="${escapeHtml(description)}" />
+  ${faviconLink}
+  <link rel="stylesheet" href="${escapeHtml(joinBase(base, "assets/katex/katex.min.css"))}" />
+  ${customFontsLink}
+  <link rel="stylesheet" href="${escapeHtml(joinBase(base, "assets/styles.css"))}" />
+</head>
+<body${fm.fontStyle ? ` data-font="${escapeHtml(fm.fontStyle)}"` : ""}${fm.calloutStyle ? ` data-callout-style="${escapeHtml(fm.calloutStyle)}"` : ""}>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button class="icon-btn menu-btn" id="menu-toggle" type="button" aria-label="打开导航菜单">☰</button>
+      <a class="brand" href="${escapeHtml(base)}">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>${escapeHtml(site.title)}</span>
+      </a>
+    </div>
+    <div class="topbar-right">
+      <button class="search-trigger" id="search-trigger" type="button" aria-label="搜索笔记">
+        <span>⌕</span>
+        <span class="search-label">搜索</span>
+        <kbd>/</kbd>
+      </button>
+      ${notesToggleHtml}
+      <div class="theme-picker">
+        <button class="icon-btn" id="theme-toggle" type="button" title="切换配色主题">色板</button>
+        <div class="theme-menu" id="theme-menu" role="menu">${themeOptionsHtml}</div>
+      </div>
+      <button class="icon-btn" id="mode-toggle" type="button" aria-label="切换明暗模式" title="切换明暗模式">☀</button>
+    </div>
+  </header>
+
+  <div class="sidebar-scrim" id="sidebar-scrim"></div>
+
+  <div class="shell${showToc ? "" : " no-toc"}">
+    <nav class="sidebar" aria-label="站点导航">
+      <div class="sidebar-nav">
+        ${navHtml}
+      </div>
+      ${mascotHtml}
+    </nav>
+
+    <main class="main-col">
+      <div class="article-container">
+        ${headerHtml}
+        <div class="prose">
+          ${page.html}
+          ${opts.homeCardsHtml ?? ""}
+        </div>
+        ${backlinksHtml}
+        ${pagerHtml}
+      </div>
+    </main>
+
+    ${tocHtml}
+  </div>
+
+  <div class="search-backdrop" id="search-backdrop" role="dialog" aria-modal="true" aria-label="全站搜索">
+    <div class="search-dialog">
+      <div class="search-input-wrap">
+        <span>⌕</span>
+        <input class="search-input" id="search-input" type="search" placeholder="搜索标题、日期或正文关键词…" autocomplete="off" />
+      </div>
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+
+  <script src="${escapeHtml(joinBase(base, "assets/client.js"))}" defer></script>
+  ${liveReloadScript}
+</body>
+</html>
+`;
+}
