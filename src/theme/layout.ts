@@ -427,11 +427,8 @@ export function renderPageHtml(opts: RenderPageOptions): string {
 <body${fm.calloutStyle ? ` data-callout-style="${escapeHtml(fm.calloutStyle)}"` : ""}>
   <header class="topbar">
     <div class="topbar-left">
-      <button class="icon-btn menu-btn" id="menu-toggle" type="button" aria-label="打开导航菜单">☰</button>
-      <a class="brand" href="${escapeHtml(base)}">
-        <span class="brand-dot" aria-hidden="true"></span>
-        <span>${escapeHtml(site.title)}</span>
-      </a>
+      <button class="icon-btn icon-btn-circle menu-btn" id="menu-toggle" type="button" aria-label="打开导航菜单">☰</button>
+      <a class="brand" href="${escapeHtml(base)}">${escapeHtml(site.title)}</a>
     </div>
     <div class="topbar-right">
       <button class="search-trigger" id="search-trigger" type="button" aria-label="搜索笔记">
@@ -444,7 +441,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
         <button class="icon-btn" id="theme-toggle" type="button" aria-expanded="false" title="外观与排版模板">外观</button>
         ${appearancePanelHtml}
       </div>
-      <button class="icon-btn" id="mode-toggle" type="button" aria-label="切换明暗模式" title="切换明暗模式">☀</button>
+      <button class="icon-btn icon-btn-circle" id="mode-toggle" type="button" aria-label="切换明暗模式" title="切换明暗模式">☀</button>
     </div>
   </header>
 
