@@ -1,5 +1,21 @@
 export type PageLayout = "doc" | "timeline" | "home";
 
+export type SurfacePreset = "editorial" | "boxed" | "paper";
+export type FontPreset = "serif" | "sans";
+export type TextScalePreset = "compact" | "normal" | "relaxed";
+export type MathTitlePreset = "plain" | "dot" | "paren";
+
+export interface AppearanceDefaults {
+  /** Card & block presentation template: "editorial" | "boxed" | "paper" */
+  surface?: SurfacePreset;
+  /** Default body font family: "serif" | "sans" */
+  font?: FontPreset;
+  /** Reading density & typography scale: "compact" | "normal" | "relaxed" */
+  scale?: TextScalePreset;
+  /** Math environment title formatting: "plain" | "dot" | "paren" */
+  mathTitle?: MathTitlePreset;
+}
+
 export interface ThemeOption {
   id: string;
   label: string;
@@ -41,6 +57,8 @@ export interface SiteConfig {
   basePath: string;
   defaultTheme: string;
   themes: ThemeOption[];
+  /** Default runtime appearance & layout template preferences */
+  appearance: Required<AppearanceDefaults>;
   contentDir: string;
   publicDir: string;
   outDir: string;
@@ -56,8 +74,9 @@ export interface SiteConfig {
   };
 }
 
-export type UserSiteConfig = Partial<Omit<SiteConfig, "fonts">> & {
+export type UserSiteConfig = Partial<Omit<SiteConfig, "fonts" | "appearance">> & {
   fonts?: Partial<SiteConfig["fonts"]>;
+  appearance?: AppearanceDefaults;
 };
 
 export interface PageFrontmatter {

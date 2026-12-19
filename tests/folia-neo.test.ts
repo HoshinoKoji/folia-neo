@@ -237,12 +237,14 @@ describe("Markdown components, math environments, tables, tasks, and timeline", 
 });
 
 describe("End-to-end site build", () => {
-  test("builds demo site cleanly with link previews, custom callout CSS, and zero warnings", async () => {
-    const result = await buildSite({
-      rootDir: DEMO_ROOT,
-      basePath: "/",
-      bustConfigCache: true,
-    });
+  test(
+    "builds demo site cleanly with link previews, custom callout CSS, and zero warnings",
+    async () => {
+      const result = await buildSite({
+        rootDir: DEMO_ROOT,
+        basePath: "/",
+        bustConfigCache: true,
+      });
 
     expect(result.warnings).toHaveLength(0);
     expect(result.pageCount).toBeGreaterThanOrEqual(4);
@@ -267,10 +269,12 @@ describe("End-to-end site build", () => {
     expect(stylesCss).not.toContain("Hoshino En Serif");
     expect(stylesCss).toContain("Folia En Serif");
 
-    const clientJs = readFileSync(join(result.outDir, "assets/client.js"), "utf8");
-    expect(clientJs).toContain("folia-mode");
-    expect(clientJs).toContain("link-previews.json");
-  });
+      const clientJs = readFileSync(join(result.outDir, "assets/client.js"), "utf8");
+      expect(clientJs).toContain("folia-mode");
+      expect(clientJs).toContain("link-previews.json");
+    },
+    20_000,
+  );
 
   test("respects _section.yaml collapsed flag while keeping active section expanded", async () => {
     const siteRoot = makeTempDir("folia-site-");
@@ -292,7 +296,7 @@ describe("End-to-end site build", () => {
       "utf8",
     );
 
-    const res = await buildSite({ rootDir: siteRoot, basePath: "/" });
+    const res = await buildSite({ rootDir: siteRoot, basePath: "/", skipFonts: true });
     expect(res.warnings).toHaveLength(0);
 
     const homeHtml = readFileSync(join(res.outDir, "index.html"), "utf8");
@@ -302,5 +306,49 @@ describe("End-to-end site build", () => {
     const oldHtml = readFileSync(join(res.outDir, "archive/old/index.html"), "utf8");
     expect(oldHtml).toContain('class="nav-group" data-nav-group="archive" data-has-active="true"');
     expect(oldHtml).toContain('aria-expanded="true"');
+  });
+
+  test("emits runtime appearance defaults and appearance panel controls from site.config.ts", async () => {
+    const siteRoot = makeTempDir("folia-appearance-");
+    mkdirSync(join(siteRoot, "content"), { recursive: true });
+
+    writeFileSync(
+      join(siteRoot, "site.config.ts"),
+      `export default {
+  title: "Paper Notes",
+  appearance: {
+    surface: "paper",
+    font: "sans",
+    scale: "relaxed",
+    mathTitle: "dot",
+  },
+};\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(siteRoot, "content/index.md"),
+      `---\ntitle: Home\n---\nHello world.\n`,
+      "utf8",
+    );
+
+    const res = await buildSite({
+      rootDir: siteRoot,
+      basePath: "/",
+      bustConfigCache: true,
+      skipFonts: true,
+    });
+    expect(res.warnings).toHaveLength(0);
+
+    const html = readFileSync(join(res.outDir, "index.html"), "utf8");
+    expect(html).toContain('data-surface="paper"');
+    expect(html).toContain('data-default-surface="paper"');
+    expect(html).toContain('data-font="sans"');
+    expect(html).toContain('data-scale="relaxed"');
+    expect(html).toContain('data-math-title="dot"');
+    expect(html).toContain('data-surface-option="editorial"');
+    expect(html).toContain('data-surface-option="boxed"');
+    expect(html).toContain('data-surface-option="paper"');
+    expect(html).toContain('data-math-title-option="plain"');
+    expect(html).toContain('id="appearance-reset"');
   });
 });

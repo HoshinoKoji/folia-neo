@@ -37,6 +37,12 @@ export const defaultSiteConfig: SiteConfig = {
     { id: "classic", label: "经典藏青", swatch: ["#273c75", "#c23616"] },
     { id: "parchment", label: "暖纸书卷", swatch: ["#6d5a47", "#a6564b"] },
   ],
+  appearance: {
+    surface: "editorial",
+    font: "serif",
+    scale: "normal",
+    mathTitle: "plain",
+  },
   contentDir: "content",
   publicDir: "public",
   outDir: "_site",
@@ -153,6 +159,12 @@ export async function loadSiteConfig(
     ...userCfg,
     basePath: normalizeBasePath(envBase),
     themes: userCfg.themes ?? defaultSiteConfig.themes,
+    appearance: {
+      surface: userCfg.appearance?.surface ?? defaultSiteConfig.appearance.surface,
+      font: userCfg.appearance?.font ?? defaultSiteConfig.appearance.font,
+      scale: userCfg.appearance?.scale ?? defaultSiteConfig.appearance.scale,
+      mathTitle: userCfg.appearance?.mathTitle ?? defaultSiteConfig.appearance.mathTitle,
+    },
     mascot: mergedMascot,
     callouts: mergedCallouts,
     fonts: {

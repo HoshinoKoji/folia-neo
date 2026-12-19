@@ -3,6 +3,11 @@
   const body = document.body;
   const pageTheme = root.dataset.pageTheme || "";
   const defaultTheme = root.dataset.defaultTheme || "pastel";
+  const defaultSurface = root.dataset.defaultSurface || "editorial";
+  const pageFont = root.dataset.pageFont || "";
+  const defaultFont = root.dataset.defaultFont || "serif";
+  const defaultScale = root.dataset.defaultScale || "normal";
+  const defaultMathTitle = root.dataset.defaultMathTitle || "plain";
   const basePath = root.dataset.basePath || "/";
 
   // Storage helpers with graceful one-time fallback from legacy hoshino-* keys
@@ -26,6 +31,14 @@
   const writePref = (key, value) => {
     try {
       localStorage.setItem(key, value);
+    } catch {
+      // Ignore storage access restrictions
+    }
+  };
+
+  const removePref = (key) => {
+    try {
+      localStorage.removeItem(key);
     } catch {
       // Ignore storage access restrictions
     }
@@ -121,31 +134,133 @@
     applyMode(next);
   });
 
-  // 2. Theme switcher
-  const savedTheme = readPref("folia-theme", "hoshino-theme");
-  const applyTheme = (themeId) => {
-    root.dataset.theme = themeId;
-    document.querySelectorAll(".theme-option").forEach((el) => {
-      el.classList.toggle("active", el.dataset.themeOption === themeId);
-    });
-  };
-  applyTheme(pageTheme || savedTheme || defaultTheme);
-
+  // 2. Appearance & Runtime Layout Template Switcher
   const themeBtn = document.getElementById("theme-toggle");
   const themeMenu = document.getElementById("theme-menu");
+
+  const setAppearanceOpen = (open) => {
+    themeMenu?.classList.toggle("open", open);
+    themeBtn?.setAttribute("aria-expanded", open ? "true" : "false");
+  };
+
+  const applyTheme = (themeId) => {
+    root.dataset.theme = themeId;
+    document.querySelectorAll("[data-theme-option]").forEach((el) => {
+      const active = el.dataset.themeOption === themeId;
+      el.classList.toggle("active", active);
+      el.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  };
+
+  const applySurface = (surfaceId) => {
+    root.dataset.surface = surfaceId;
+    document.querySelectorAll("[data-surface-option]").forEach((el) => {
+      const active = el.dataset.surfaceOption === surfaceId;
+      el.classList.toggle("active", active);
+      el.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  };
+
+  const applyFont = (fontId) => {
+    root.dataset.font = fontId;
+    document.querySelectorAll("[data-font-option]").forEach((el) => {
+      const active = el.dataset.fontOption === fontId;
+      el.classList.toggle("active", active);
+      el.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  };
+
+  const applyScale = (scaleId) => {
+    root.dataset.scale = scaleId;
+    document.querySelectorAll("[data-scale-option]").forEach((el) => {
+      const active = el.dataset.scaleOption === scaleId;
+      el.classList.toggle("active", active);
+      el.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  };
+
+  const applyMathTitle = (mathTitleId) => {
+    root.dataset.mathTitle = mathTitleId;
+    document.querySelectorAll("[data-math-title-option]").forEach((el) => {
+      const active = el.dataset.mathTitleOption === mathTitleId;
+      el.classList.toggle("active", active);
+      el.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  };
+
+  applyTheme(pageTheme || readPref("folia-theme", "hoshino-theme") || defaultTheme);
+  applySurface(readPref("folia-surface") || defaultSurface);
+  applyFont(pageFont || readPref("folia-font") || defaultFont);
+  applyScale(readPref("folia-scale") || defaultScale);
+  applyMathTitle(readPref("folia-math-title") || defaultMathTitle);
+
   themeBtn?.addEventListener("click", (e) => {
     e.stopPropagation();
-    themeMenu?.classList.toggle("open");
+    setAppearanceOpen(!themeMenu?.classList.contains("open"));
   });
-  document.addEventListener("click", () => themeMenu?.classList.remove("open"));
-  document.querySelectorAll(".theme-option").forEach((btn) => {
+  themeMenu?.addEventListener("click", (e) => {
+    e.stopPropagation();
+  });
+  document.addEventListener("click", () => setAppearanceOpen(false));
+
+  document.querySelectorAll("[data-theme-option]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const id = btn.dataset.themeOption;
       if (!id) return;
       writePref("folia-theme", id);
       applyTheme(id);
-      themeMenu?.classList.remove("open");
     });
+  });
+
+  document.querySelectorAll("[data-surface-option]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.surfaceOption;
+      if (!id) return;
+      writePref("folia-surface", id);
+      applySurface(id);
+    });
+  });
+
+  document.querySelectorAll("[data-font-option]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.fontOption;
+      if (!id) return;
+      writePref("folia-font", id);
+      applyFont(id);
+    });
+  });
+
+  document.querySelectorAll("[data-scale-option]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.scaleOption;
+      if (!id) return;
+      writePref("folia-scale", id);
+      applyScale(id);
+    });
+  });
+
+  document.querySelectorAll("[data-math-title-option]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.mathTitleOption;
+      if (!id) return;
+      writePref("folia-math-title", id);
+      applyMathTitle(id);
+    });
+  });
+
+  document.getElementById("appearance-reset")?.addEventListener("click", () => {
+    removePref("folia-theme");
+    removePref("hoshino-theme");
+    removePref("folia-surface");
+    removePref("folia-font");
+    removePref("folia-scale");
+    removePref("folia-math-title");
+    applyTheme(pageTheme || defaultTheme);
+    applySurface(defaultSurface);
+    applyFont(pageFont || defaultFont);
+    applyScale(defaultScale);
+    applyMathTitle(defaultMathTitle);
+    showToast("已恢复默认外观");
   });
 
   // 3. Mobile sidebar drawer
@@ -869,7 +984,7 @@
       hidePopoverImmediate();
       closeSearch();
       closeNav();
-      themeMenu?.classList.remove("open");
+      setAppearanceOpen(false);
     }
   });
 })();

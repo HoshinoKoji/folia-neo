@@ -272,8 +272,27 @@ cite {
   font-synthesis-style: none;
 }
 
-body[data-font="sans"] {
+body[data-font="sans"],
+[data-font="sans"] body {
   font-family: var(--font-sans);
+}
+
+[data-scale="compact"] body {
+  font-size: 15.25px;
+  line-height: 1.72;
+}
+
+[data-scale="compact"] .article-container {
+  max-width: 820px;
+}
+
+[data-scale="relaxed"] body {
+  font-size: 17.5px;
+  line-height: 1.92;
+}
+
+[data-scale="relaxed"] .article-container {
+  max-width: 720px;
 }
 
 a {
@@ -441,6 +460,106 @@ img {
   border-radius: 999px;
   flex-shrink: 0;
   border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+/* Upgraded Runtime Appearance Panel */
+.appearance-panel {
+  width: min(292px, calc(100vw - 24px));
+  padding: 12px 13px 10px;
+  gap: 11px;
+  background: color-mix(in srgb, var(--bg-elevated) 96%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.appearance-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.appearance-label {
+  font-family: var(--font-sans);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--fg-faint);
+}
+
+.appearance-themes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.appearance-themes .theme-option {
+  padding: 6px 9px;
+  font-size: 0.82rem;
+}
+
+.appearance-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.appearance-seg {
+  display: flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.seg-btn {
+  flex: 1 1 0;
+  padding: 5px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-muted);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.seg-btn:hover {
+  color: var(--fg-strong);
+}
+
+.seg-btn.active {
+  background: var(--bg-elevated);
+  color: var(--primary-deep);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(20, 30, 50, 0.08);
+}
+
+.appearance-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.appearance-reset {
+  padding: 3px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-faint);
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: color 0.14s ease, background-color 0.14s ease;
+}
+
+.appearance-reset:hover {
+  color: var(--primary-deep);
+  background: var(--bg-accent-soft);
 }
 
 /* --------------------------------------------------------------------------
@@ -2537,6 +2656,234 @@ body.lightbox-open {
   overflow: hidden;
 }
 
+/* Runtime Math Environment Title Formatting (`data-math-title`) */
+[data-math-title="dot"] .math-env-head,
+[data-math-title="dot"] .math-env-header {
+  gap: 4px 6px;
+}
+
+[data-math-title="dot"] .math-env-title::before {
+  content: "·";
+  margin-right: 6px;
+  color: var(--fg-faint);
+  font-weight: 400;
+}
+
+[data-math-title="paren"] .math-env-head,
+[data-math-title="paren"] .math-env-header {
+  gap: 4px 2px;
+}
+
+[data-math-title="paren"] .math-env-title::before {
+  content: "（";
+  color: var(--fg-muted);
+  font-weight: 400;
+}
+
+[data-math-title="paren"] .math-env-title::after {
+  content: "）";
+  color: var(--fg-muted);
+  font-weight: 400;
+}
+
+/* --------------------------------------------------------------------------
+   Runtime Surface Templates: `boxed` (Classic Cards) & `paper` (Minimal Print)
+   Default `editorial` lives in base component rules above.
+   -------------------------------------------------------------------------- */
+
+/* Template 2: Boxed — crisp elevated cards with subtle tint & soft shadow */
+[data-surface="boxed"] .callout {
+  padding: 13px 18px;
+  border: 1px solid var(--border);
+  border-left: 3.5px solid var(--callout-accent);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-sm);
+}
+
+[data-surface="boxed"] .callout.callout-accent-top,
+[data-surface="boxed"] body[data-callout-style="top"] .callout:not(.callout-accent-left),
+[data-surface="boxed"] body:not([data-callout-style="left"]) .page-timeline .callout:not(.callout-accent-left),
+[data-surface="boxed"] body:not([data-callout-style="left"]) .widget-timeline .callout:not(.callout-accent-left) {
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--callout-accent);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+
+[data-surface="boxed"] .callout.callout-accent-left {
+  border: 1px solid var(--border);
+  border-left: 3.5px solid var(--callout-accent);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+}
+
+[data-surface="boxed"] .callout-badge {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--callout-accent) 12%, transparent);
+}
+
+[data-surface="boxed"] .callout-badge::before {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  transform: none;
+}
+
+[data-surface="boxed"] .math-env:not(.math-env-proof):not(.math-env-remark) {
+  padding: 13px 17px 14px;
+  border: 1px solid var(--border);
+  border-left: 3.5px solid var(--env-accent);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-sm);
+}
+
+[data-surface="boxed"] .math-env:not(.math-env-proof):not(.math-env-remark) .math-env-head {
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+}
+
+[data-surface="boxed"] .math-env:not(.math-env-proof):not(.math-env-remark) details > summary.math-env-head,
+[data-surface="boxed"] details.math-env:not(.math-env-proof):not(.math-env-remark):not([open]) > summary.math-env-head {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+[data-surface="boxed"] .timeline-card {
+  padding: 16px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-sm);
+}
+
+[data-surface="boxed"] .timeline-dot {
+  top: 18px;
+  width: 12px;
+  height: 12px;
+}
+
+[data-surface="boxed"] .timeline-date-pill {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  border: 1px solid color-mix(in srgb, var(--primary) 24%, transparent);
+}
+
+[data-surface="boxed"] .widget-col,
+[data-surface="boxed"] .widget-card {
+  padding: 15px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-sm);
+}
+
+[data-surface="boxed"] .widget-details {
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+
+[data-surface="boxed"] .home-card {
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Template 3: Paper — minimalist academic monograph, pure paper ground & hairlines */
+[data-surface="paper"] .callout {
+  padding: 8px 14px 8px 16px;
+  border: none;
+  border-left: 1.5px solid color-mix(in srgb, var(--callout-accent) 65%, var(--border-strong));
+  border-radius: 0;
+  background: transparent;
+}
+
+[data-surface="paper"] .callout.callout-accent-top,
+[data-surface="paper"] body[data-callout-style="top"] .callout:not(.callout-accent-left),
+[data-surface="paper"] body:not([data-callout-style="left"]) .page-timeline .callout:not(.callout-accent-left),
+[data-surface="paper"] body:not([data-callout-style="left"]) .widget-timeline .callout:not(.callout-accent-left) {
+  padding: 10px 4px 8px;
+  border: none;
+  border-top: 1px solid color-mix(in srgb, var(--callout-accent) 55%, var(--border-strong));
+  border-radius: 0;
+}
+
+[data-surface="paper"] .callout-badge::before {
+  display: none;
+}
+
+[data-surface="paper"] .callout-badge {
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-size: 0.74rem;
+}
+
+[data-surface="paper"] .math-env {
+  padding: 11px 4px 12px;
+  background: transparent;
+  border-radius: 0;
+  border-top: 1px solid color-mix(in srgb, var(--fg) 22%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--fg) 14%, transparent);
+  border-left: none;
+  border-right: none;
+}
+
+[data-surface="paper"] .math-env-definition,
+[data-surface="paper"] .math-env-example,
+[data-surface="paper"] .math-env-remark,
+[data-surface="paper"] .math-env-proof {
+  border-top: none;
+  border-bottom: none;
+  border-left: 1.5px solid var(--border-strong);
+  padding: 5px 4px 5px 15px;
+}
+
+[data-surface="paper"] .wikilink {
+  padding: 0 1px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--primary-deep);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+[data-surface="paper"] .wikilink:hover {
+  background: var(--bg-accent-soft);
+  border-bottom-color: var(--primary);
+}
+
+[data-surface="paper"] .widget-col,
+[data-surface="paper"] .widget-card {
+  padding: 12px 4px 10px;
+  border-radius: 0;
+  border-top: 1px solid var(--border-strong);
+  background: transparent;
+}
+
+[data-surface="paper"] .home-card {
+  padding: 14px 4px;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+
+[data-surface="paper"] .home-card:hover {
+  transform: none;
+  border-top-color: var(--primary);
+  background: color-mix(in srgb, var(--bg-accent-soft) 40%, transparent);
+}
+
+[data-surface="paper"] .prose blockquote {
+  background: transparent;
+  border-left: 1.5px solid var(--border-strong);
+  border-radius: 0;
+  color: var(--fg-muted);
+}
+
 /* --------------------------------------------------------------------------
    Highlight.js Muted Syntax Colors
    -------------------------------------------------------------------------- */
@@ -2637,6 +2984,10 @@ body.lightbox-open {
     bottom: 18px;
     width: 36px;
     height: 36px;
+  }
+  .appearance-panel {
+    right: -42px;
+    width: min(292px, calc(100vw - 24px));
   }
 }
 

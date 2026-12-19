@@ -10,7 +10,7 @@
 
 ## Highlights
 
-- **Fluid responsive typography & themes** with three built-in light/dark color palettes (`pastel`, `classic`, `parchment`) and anti-FOUC theme/dark-mode restoration before first paint.
+- **Fluid responsive typography & runtime appearance templates**: three built-in light/dark color palettes (`pastel`, `classic`, `parchment`), live runtime switching between `editorial` / `boxed` / `paper` surface presets, serif/sans font, reading scale, and math-title style (`plain` / `dot` / `paren`), plus upright CJK Kaiti italics (`font-synthesis-style: none` + optional LXGW WenKai subsetting) and anti-FOUC restoration before first paint.
 - **Three-tier reusable KaTeX macros**: global `macros.ts` → directory `_macros.yaml` → per-page YAML frontmatter `macros`, pre-rendered at build time with self-hosted KaTeX fonts and click-to-copy LaTeX source.
 - **Numbered academic math environments**: built-in `theorem`, `lemma`, `proposition`, `corollary`, `definition`, `remark`, `example`, and `proof` containers with automatic per-page numbering, optional `collapsed` folding, and `#id` cross-references.
 - **Extensible callouts & fenced widgets**:
@@ -22,7 +22,7 @@
   - Collapsible sidebar sections via `_section.yaml` (`collapsed: true`), mobile collapsible TOC, and flexible `card` / `bleed` hero banners (image or gradient).
   - Full-page `layout: timeline` chronological logs with chronological sort toggle and month quick-jump dropdown.
   - Zero-backend keyboard-navigable search (`/` or `⌘K`) with match highlights and direct heading jumps, one-click code copy buttons, and an interactive image/diagram lightbox.
-- **Self-hosted subset fonts & customizable mascot**: optional `fonttools` pipeline to subset Source Han Serif SC and EB Garamond to exact-charset WOFF2 files, plus a pastel chibi catgirl sticker & favicon overridable (or removable) via `site.config.ts`.
+- **Self-hosted subset fonts & customizable mascot**: optional `fonttools` pipeline (content-hashed cache) to subset Source Han Serif SC, EB Garamond, and LXGW WenKai (upright Chinese italics) to exact-charset WOFF2 files, plus a pastel chibi catgirl sticker & favicon overridable (or removable) via `site.config.ts`.
 
 ## Using as a Git Submodule
 

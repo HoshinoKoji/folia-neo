@@ -235,6 +235,49 @@ export function renderPageHtml(opts: RenderPageOptions): string {
     )
     .join("");
 
+  const appDefaults = site.appearance;
+  const initialFont = fm.fontStyle ?? appDefaults.font;
+
+  const appearancePanelHtml = `<div class="theme-menu appearance-panel" id="theme-menu" role="dialog" aria-label="外观与排版模板">
+          <div class="appearance-section">
+            <div class="appearance-label">色板</div>
+            <div class="appearance-themes">${themeOptionsHtml}</div>
+          </div>
+          <div class="appearance-section">
+            <div class="appearance-label">版面模板</div>
+            <div class="appearance-seg" role="group" aria-label="版面模板">
+              <button class="seg-btn" type="button" data-surface-option="editorial">书页</button>
+              <button class="seg-btn" type="button" data-surface-option="boxed">卡片</button>
+              <button class="seg-btn" type="button" data-surface-option="paper">论文</button>
+            </div>
+          </div>
+          <div class="appearance-section">
+            <div class="appearance-label">字体与字号</div>
+            <div class="appearance-row">
+              <div class="appearance-seg" role="group" aria-label="正文字体">
+                <button class="seg-btn" type="button" data-font-option="serif">衬线</button>
+                <button class="seg-btn" type="button" data-font-option="sans">无衬线</button>
+              </div>
+              <div class="appearance-seg" role="group" aria-label="排版舒展度">
+                <button class="seg-btn" type="button" data-scale-option="compact">紧</button>
+                <button class="seg-btn" type="button" data-scale-option="normal">中</button>
+                <button class="seg-btn" type="button" data-scale-option="relaxed">宽</button>
+              </div>
+            </div>
+          </div>
+          <div class="appearance-section">
+            <div class="appearance-label">定理标题样式</div>
+            <div class="appearance-seg" role="group" aria-label="定理标题样式">
+              <button class="seg-btn" type="button" data-math-title-option="plain">留白</button>
+              <button class="seg-btn" type="button" data-math-title-option="dot">中点</button>
+              <button class="seg-btn" type="button" data-math-title-option="paren">括号</button>
+            </div>
+          </div>
+          <div class="appearance-footer">
+            <button class="appearance-reset" id="appearance-reset" type="button">恢复默认</button>
+          </div>
+        </div>`;
+
   const notesToggleHtml = page.hasInlineNotes
     ? `<button class="icon-btn" id="notes-toggle" type="button" aria-pressed="false" title="展开或折叠古籍夹注">夹注</button>`
     : "";
@@ -247,7 +290,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
     ? `<link rel="icon" href="${escapeHtml(joinBase(base, "favicon.ico"))}" />`
     : `<link rel="icon" type="image/png" href="${escapeHtml(joinBase(base, "assets/favicon.png"))}" />`;
 
-  const antiFoucScript = `<script>(()=>{try{var d=document.documentElement,m=localStorage.getItem("folia-mode")||localStorage.getItem("hoshino-mode");d.dataset.mode=m==="dark"||m==="light"?m:(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");var t=d.dataset.pageTheme||localStorage.getItem("folia-theme")||localStorage.getItem("hoshino-theme")||d.dataset.defaultTheme||"pastel";d.dataset.theme=t;}catch{}})();</script>`;
+  const antiFoucScript = `<script>(()=>{try{var d=document.documentElement,m=localStorage.getItem("folia-mode")||localStorage.getItem("hoshino-mode");d.dataset.mode=m==="dark"||m==="light"?m:(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");d.dataset.theme=d.dataset.pageTheme||localStorage.getItem("folia-theme")||localStorage.getItem("hoshino-theme")||d.dataset.defaultTheme||"pastel";d.dataset.surface=localStorage.getItem("folia-surface")||d.dataset.defaultSurface||"editorial";d.dataset.font=d.dataset.pageFont||localStorage.getItem("folia-font")||d.dataset.defaultFont||"serif";d.dataset.scale=localStorage.getItem("folia-scale")||d.dataset.defaultScale||"normal";d.dataset.mathTitle=localStorage.getItem("folia-math-title")||d.dataset.defaultMathTitle||"plain";}catch{}})();</script>`;
 
   const customCalloutsStyle = buildCustomCalloutsStyle(site.callouts);
 
@@ -256,7 +299,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
     : "";
 
   return `<!DOCTYPE html>
-<html lang="${escapeHtml(site.lang)}" data-theme="${escapeHtml(fm.theme ?? site.defaultTheme)}" data-default-theme="${escapeHtml(site.defaultTheme)}" data-page-theme="${escapeHtml(fm.theme ?? "")}" data-base-path="${escapeHtml(base)}">
+<html lang="${escapeHtml(site.lang)}" data-theme="${escapeHtml(fm.theme ?? site.defaultTheme)}" data-default-theme="${escapeHtml(site.defaultTheme)}" data-page-theme="${escapeHtml(fm.theme ?? "")}" data-surface="${escapeHtml(appDefaults.surface)}" data-default-surface="${escapeHtml(appDefaults.surface)}" data-font="${escapeHtml(initialFont)}" data-default-font="${escapeHtml(appDefaults.font)}" data-page-font="${escapeHtml(fm.fontStyle ?? "")}" data-scale="${escapeHtml(appDefaults.scale)}" data-default-scale="${escapeHtml(appDefaults.scale)}" data-math-title="${escapeHtml(appDefaults.mathTitle)}" data-default-math-title="${escapeHtml(appDefaults.mathTitle)}" data-base-path="${escapeHtml(base)}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -269,7 +312,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
   <link rel="stylesheet" href="${escapeHtml(joinBase(base, "assets/styles.css"))}" />
   ${customCalloutsStyle}
 </head>
-<body${fm.fontStyle ? ` data-font="${escapeHtml(fm.fontStyle)}"` : ""}${fm.calloutStyle ? ` data-callout-style="${escapeHtml(fm.calloutStyle)}"` : ""}>
+<body${fm.calloutStyle ? ` data-callout-style="${escapeHtml(fm.calloutStyle)}"` : ""}>
   <header class="topbar">
     <div class="topbar-left">
       <button class="icon-btn menu-btn" id="menu-toggle" type="button" aria-label="打开导航菜单">☰</button>
@@ -286,8 +329,8 @@ export function renderPageHtml(opts: RenderPageOptions): string {
       </button>
       ${notesToggleHtml}
       <div class="theme-picker">
-        <button class="icon-btn" id="theme-toggle" type="button" title="切换配色主题">色板</button>
-        <div class="theme-menu" id="theme-menu" role="menu">${themeOptionsHtml}</div>
+        <button class="icon-btn" id="theme-toggle" type="button" aria-expanded="false" title="外观与排版模板">外观</button>
+        ${appearancePanelHtml}
       </div>
       <button class="icon-btn" id="mode-toggle" type="button" aria-label="切换明暗模式" title="切换明暗模式">☀</button>
     </div>

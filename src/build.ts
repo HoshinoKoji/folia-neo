@@ -149,6 +149,8 @@ export interface BuildOptions {
   devLiveReload?: boolean;
   checkOnly?: boolean;
   bustConfigCache?: boolean;
+  /** Skip Python font subsetting (useful for fast unit tests) */
+  skipFonts?: boolean;
 }
 
 export interface BuildResult {
@@ -363,10 +365,12 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
       (p) =>
         `${p.frontmatter.title} ${p.frontmatter.subtitle ?? ""} ${(p.frontmatter.tags ?? []).join(" ")} ${p.plainText}`,
     ),
-    "本页目录导览搜索输入关键词匹配笔记夹注色板柔雾粉蓝经典藏青暖纸书卷上一篇下一篇引用了本页的记录脚注展开收起日志定理引理命题推论定义注记例证明复制已复制按月份跳转切换倒序正序共条记录章节回到顶部",
+    "本页目录导览搜索输入关键词匹配笔记夹注色板外观版面模板书页卡片论文衬线无紧中宽留白中点括号恢复默认柔雾粉蓝经典藏青暖纸书卷上一篇下一篇引用了本页的记录脚注展开收起日志定理引理命题推论定义注记例证明复制已复制按月份跳转切换倒序正序共条记录章节回到顶部",
   ].join("\n");
 
-  const hasCustomFontsCss = buildSubsetFonts(ENGINE_ROOT, site, outDir, cacheDir, corpus);
+  const hasCustomFontsCss = opts.skipFonts
+    ? false
+    : buildSubsetFonts(ENGINE_ROOT, site, outDir, cacheDir, corpus);
 
   // Build automatic home directory cards for layout: home
   const homeCardsHtml = `<section class="home-grid" aria-label="笔记目录">
