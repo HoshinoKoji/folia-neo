@@ -3701,53 +3701,26 @@ body:not([data-callout-style="left"]) .widget-timeline .callout.callout-style-ti
   background: var(--callout-bg);
 }
 
-/* 1c. Callout: Plain (无背景色) */
+/* 1c. Callout: Plain (无底色 · 无框线、零缩进) */
 [data-unit-callout="plain"] .callout:not([class*="callout-style-"]),
-[data-mode="dark"][data-unit-callout="plain"] .callout:not([class*="callout-style-"]),
-.callout.callout-style-plain,
-[data-mode="dark"] .callout.callout-style-plain {
-  padding: 8px 14px 8px 16px;
-  border: none;
-  border-left: 1.8px solid color-mix(in srgb, var(--callout-accent) 72%, var(--border-strong));
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
 [data-unit-callout="plain"] .callout:not([class*="callout-style-"]).callout-accent-top,
+[data-unit-callout="plain"] .callout:not([class*="callout-style-"]).callout-accent-left,
 [data-unit-callout="plain"] body[data-callout-style="top"] .callout:not([class*="callout-style-"]):not(.callout-accent-left),
 [data-unit-callout="plain"] body:not([data-callout-style="left"]) .page-timeline .callout:not([class*="callout-style-"]):not(.callout-accent-left),
 [data-unit-callout="plain"] body:not([data-callout-style="left"]) .widget-timeline .callout:not([class*="callout-style-"]):not(.callout-accent-left),
+[data-mode="dark"][data-unit-callout="plain"] .callout:not([class*="callout-style-"]),
+.callout.callout-style-plain,
 .callout.callout-style-plain.callout-accent-top,
+.callout.callout-style-plain.callout-accent-left,
 body[data-callout-style="top"] .callout.callout-style-plain:not(.callout-accent-left),
 body:not([data-callout-style="left"]) .page-timeline .callout.callout-style-plain:not(.callout-accent-left),
-body:not([data-callout-style="left"]) .widget-timeline .callout.callout-style-plain:not(.callout-accent-left) {
-  padding: 10px 4px 8px;
+body:not([data-callout-style="left"]) .widget-timeline .callout.callout-style-plain:not(.callout-accent-left),
+[data-mode="dark"] .callout.callout-style-plain {
+  padding: 2px 0;
   border: none;
-  border-top: 1.5px solid color-mix(in srgb, var(--callout-accent) 65%, var(--border-strong));
   border-radius: 0;
   background: transparent;
-}
-
-[data-unit-callout="plain"] .callout:not([class*="callout-style-"]).callout-accent-left,
-.callout.callout-style-plain.callout-accent-left {
-  padding: 8px 14px 8px 16px;
-  border: none;
-  border-left: 1.8px solid color-mix(in srgb, var(--callout-accent) 72%, var(--border-strong));
-  border-radius: 0;
-  background: transparent;
-}
-
-[data-unit-callout="plain"] .callout:not([class*="callout-style-"]) .callout-badge::before,
-.callout.callout-style-plain .callout-badge::before {
-  display: none;
-}
-
-[data-unit-callout="plain"] .callout:not([class*="callout-style-"]) .callout-badge,
-.callout.callout-style-plain .callout-badge {
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  font-size: 0.75rem;
+  box-shadow: none;
 }
 
 /* --- Unit 2: Math Environments (`data-unit-math`) --- */
@@ -3937,19 +3910,20 @@ body:not([data-callout-style="left"]) .widget-timeline .callout.callout-style-pl
   background: var(--bg-pink-soft);
 }
 
-/* 4c. Container: Plain (无背景色) */
+/* 4c. Container: Plain (无底色 · 无框线、零缩进) */
 [data-unit-container="plain"] .widget-col,
 [data-unit-container="plain"] .widget-card:not([class*="widget-card-style-"]),
 .widget-card.widget-card-style-plain {
-  padding: 12px 4px 10px;
+  padding: 2px 0;
   border: none;
-  border-top: 1px solid var(--border-strong);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
 }
 
 [data-unit-container="plain"] .widget-details {
+  padding: 6px 0;
+  border: none;
   background: transparent;
 }
 
