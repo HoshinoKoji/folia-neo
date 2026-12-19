@@ -1384,11 +1384,13 @@ details.math-env > summary.math-env-head .callout-chevron {
   margin-left: auto;
 }
 
-details.math-env-proof > summary.math-env-head .callout-chevron {
+details.math-env-proof > summary.math-env-head .callout-chevron,
+details.math-env-solution > summary.math-env-head .callout-chevron {
   margin-left: 6px;
 }
 
-details.math-env-proof:not([open]) > summary.math-env-head .callout-chevron::after {
+details.math-env-proof:not([open]) > summary.math-env-head .callout-chevron::after,
+details.math-env-solution:not([open]) > summary.math-env-head .callout-chevron::after {
   content: "···";
   font-style: normal;
   font-size: 0.85rem;
@@ -1396,11 +1398,13 @@ details.math-env-proof:not([open]) > summary.math-env-head .callout-chevron::aft
   color: var(--fg-faint);
 }
 
-details.math-env-proof[open] > summary.math-env-head .callout-chevron {
+details.math-env-proof[open] > summary.math-env-head .callout-chevron,
+details.math-env-solution[open] > summary.math-env-head .callout-chevron {
   margin-left: auto;
 }
 
-details.math-env-proof[open] > summary.math-env-head .callout-chevron::after {
+details.math-env-proof[open] > summary.math-env-head .callout-chevron::after,
+details.math-env-solution[open] > summary.math-env-head .callout-chevron::after {
   content: "▴";
   font-style: normal;
   font-size: 0.72rem;
@@ -1461,7 +1465,8 @@ details.math-env-proof[open] > summary.math-env-head .callout-chevron::after {
   padding: 11px 16px 12px 18px;
 }
 
-.math-env-example {
+.math-env-example,
+.math-env-problem {
   --env-accent: var(--accent-deep);
   --env-bg: color-mix(in srgb, var(--accent) 3.5%, transparent);
   border-top: none;
@@ -1480,7 +1485,8 @@ details.math-env-proof[open] > summary.math-env-head .callout-chevron::after {
   padding: 8px 14px 8px 16px;
 }
 
-.math-env-proof {
+.math-env-proof,
+.math-env-solution {
   --env-accent: var(--border-strong);
   --env-bg: transparent;
   border: none;
@@ -1491,12 +1497,15 @@ details.math-env-proof[open] > summary.math-env-head .callout-chevron::after {
 }
 
 [data-mode="dark"] .math-env-proof,
+[data-mode="dark"] .math-env-solution,
 [data-mode="dark"] .math-env-remark {
   --env-bg: transparent;
 }
 
 .math-env-proof .math-env-head,
-.math-env-proof .math-env-header {
+.math-env-proof .math-env-header,
+.math-env-solution .math-env-head,
+.math-env-solution .math-env-header {
   padding: 0 0 4px;
   font-family: var(--font-serif-italic);
   font-style: italic;
@@ -1505,13 +1514,43 @@ details.math-env-proof[open] > summary.math-env-head .callout-chevron::after {
 }
 
 .math-env-proof .math-env-kind,
-.math-env-proof .math-env-label {
+.math-env-proof .math-env-label,
+.math-env-solution .math-env-kind,
+.math-env-solution .math-env-label {
   color: var(--fg-muted);
   font-weight: 600;
 }
 
-.math-env-proof .math-env-body {
+.math-env-proof .math-env-body,
+.math-env-solution .math-env-body {
   padding: 2px 0 0;
+}
+
+/* Inline SVG math diagrams & Hilbert-style proof step justification */
+.math-svg-fig {
+  margin: 1.3em auto;
+  text-align: center;
+}
+
+.math-svg-fig svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+  color: var(--fg);
+}
+
+.math-svg-fig figcaption {
+  margin-top: 6px;
+  font-size: 0.86rem;
+  color: var(--fg-muted);
+}
+
+.proof-step-rule {
+  float: right;
+  margin-left: 12px;
+  color: var(--fg-muted);
+  font-size: 0.9em;
 }
 
 .math-env-qed {
@@ -3140,7 +3179,7 @@ body.lightbox-open {
   transform: none;
 }
 
-[data-surface="boxed"] .math-env:not(.math-env-proof):not(.math-env-remark) {
+[data-surface="boxed"] .math-env:not(.math-env-proof):not(.math-env-solution):not(.math-env-remark) {
   padding: 13px 17px 14px;
   border: 1px solid var(--border);
   border-left: 3.5px solid var(--env-accent);
@@ -3149,14 +3188,14 @@ body.lightbox-open {
   box-shadow: var(--shadow-sm);
 }
 
-[data-surface="boxed"] .math-env:not(.math-env-proof):not(.math-env-remark) .math-env-head {
+[data-surface="boxed"] .math-env:not(.math-env-proof):not(.math-env-solution):not(.math-env-remark) .math-env-head {
   padding-bottom: 8px;
   margin-bottom: 10px;
   border-bottom: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
 }
 
-[data-surface="boxed"] .math-env:not(.math-env-proof):not(.math-env-remark) details > summary.math-env-head,
-[data-surface="boxed"] details.math-env:not(.math-env-proof):not(.math-env-remark):not([open]) > summary.math-env-head {
+[data-surface="boxed"] .math-env:not(.math-env-proof):not(.math-env-solution):not(.math-env-remark) details > summary.math-env-head,
+[data-surface="boxed"] details.math-env:not(.math-env-proof):not(.math-env-solution):not(.math-env-remark):not([open]) > summary.math-env-head {
   margin-bottom: 0;
   padding-bottom: 0;
   border-bottom: none;
@@ -3245,8 +3284,10 @@ body.lightbox-open {
 
 [data-surface="paper"] .math-env-definition,
 [data-surface="paper"] .math-env-example,
+[data-surface="paper"] .math-env-problem,
 [data-surface="paper"] .math-env-remark,
-[data-surface="paper"] .math-env-proof {
+[data-surface="paper"] .math-env-proof,
+[data-surface="paper"] .math-env-solution {
   border-top: none;
   border-bottom: none;
   border-left: 1.5px solid var(--border-strong);

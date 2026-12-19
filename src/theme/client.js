@@ -232,7 +232,9 @@
       definition: "定义",
       remark: "注记",
       example: "例",
+      problem: "习题",
       proof: "证明",
+      solution: "解答",
     },
     en: {
       theorem: "Theorem",
@@ -242,7 +244,9 @@
       definition: "Definition",
       remark: "Remark",
       example: "Example",
+      problem: "Exercise",
       proof: "Proof",
+      solution: "Solution",
     },
     la: {
       theorem: "Theorema",
@@ -252,7 +256,9 @@
       definition: "Definitio",
       remark: "Nota",
       example: "Exemplum",
+      problem: "Exercitium",
       proof: "Demonstratio",
+      solution: "Solutio",
     },
   };
 
@@ -1371,7 +1377,9 @@
     definition: "定义",
     remark: "注记",
     example: "例",
+    problem: "习题",
     proof: "证明",
+    solution: "解答",
     heading: "章节",
     page: "笔记",
     callout: "批注",

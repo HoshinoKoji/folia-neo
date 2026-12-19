@@ -425,4 +425,19 @@ describe("inline KaTeX punctuation line breaking", () => {
     expect(blockMatch).not.toBeNull();
     expect(blockMatch![0]).not.toContain("mspace allowbreak");
   });
+
+  test("renders numbered problem and collapsible solution environments with QED", () => {
+    const res = renderMarkdown(
+      "::: problem [原书 2B.7] #prob-2b7\n证明 Borel 集平移不变。\n:::\n\n::: solution collapsed\n令 $T(x)=x-t$。\n:::\n",
+      { macros: defaultMacros, filePath: "prob.md" },
+    );
+    expect(res.warnings).toHaveLength(0);
+    expect(res.html).toContain('class="math-env math-env-problem"');
+    expect(res.html).toContain('id="prob-2b7"');
+    expect(res.html).toContain('data-env-kind="problem"');
+    expect(res.html).toContain('data-env-num="1"');
+    expect(res.html).toContain("习题 1");
+    expect(res.html).toContain('<details class="math-env math-env-solution"');
+    expect(res.html).toContain('<span class="math-env-qed" aria-hidden="true">□</span>');
+  });
 });

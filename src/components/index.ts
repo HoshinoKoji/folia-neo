@@ -142,7 +142,9 @@ const MATH_ENV_CONFIG: Record<string, { label: string; numbered: boolean }> = {
   definition: { label: "定义", numbered: true },
   remark: { label: "注记", numbered: true },
   example: { label: "例", numbered: true },
+  problem: { label: "习题", numbered: true },
   proof: { label: "证明", numbered: false },
+  solution: { label: "解答", numbered: false },
 };
 
 function renderCalloutOpen(
@@ -351,9 +353,9 @@ export function registerComponentsPlugin(
     }
   }
 
-  // Register theorem / definition / proof math environments with per-page counters
+  // Register theorem / definition / problem / proof / solution math environments with per-page counters
   for (const [kind, cfg] of Object.entries(MATH_ENV_CONFIG)) {
-    const isProof = kind === "proof";
+    const hasQed = kind === "proof" || kind === "solution";
     localMap.set(kind, {
       prepare(meta, excerpt) {
         let numberedLabel = cfg.label;
@@ -395,7 +397,7 @@ export function registerComponentsPlugin(
         return `<section class="math-env math-env-${kind}"${idAttr}${dataAttrs}><div class="math-env-head"><span class="math-env-label">${escapeHtml(numberedLabel)}</span>${titleSpan}${anchorLink}</div><div class="math-env-body">\n`;
       },
       renderClose(meta) {
-        const qed = isProof ? '<span class="math-env-qed" aria-hidden="true">□</span>' : "";
+        const qed = hasQed ? '<span class="math-env-qed" aria-hidden="true">□</span>' : "";
         if (meta.flags.has("collapsed")) {
           return `\n${qed}</div></details>\n`;
         }
