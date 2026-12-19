@@ -1,0 +1,306 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { buildSite } from "../src/build.ts";
+import { defaultMacros } from "../src/config.ts";
+import { resolveMacrosForFile } from "../src/macros.ts";
+import { renderMarkdown } from "../src/markdown.ts";
+import type { AnchorTarget, LinkPreviewItem } from "../src/types.ts";
+
+const ENGINE_ROOT = resolve(import.meta.dir, "..");
+const DEMO_ROOT = resolve(ENGINE_ROOT, "demo");
+
+const tempDirs: string[] = [];
+function makeTempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterAll(() => {
+  for (const dir of tempDirs) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("3-tier macro resolution", () => {
+  test("merges global -> _section.yaml -> _macros.yaml -> frontmatter in order", () => {
+    const root = makeTempDir("folia-macros-");
+    const contentDir = join(root, "content");
+    const subDir = join(contentDir, "math");
+    mkdirSync(subDir, { recursive: true });
+
+    writeFileSync(
+      join(subDir, "_section.yaml"),
+      `title: Math\nmacros:\n  foo: "\\\\mathrm{fromSection}"\n  bar: "\\\\mathrm{sectionBar}"\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(subDir, "_macros.yaml"),
+      `bar: "\\\\mathrm{fromDirMacros}"\nbaz: "\\\\mathrm{dirBaz}"\n`,
+      "utf8",
+    );
+
+    const filePath = join(subDir, "note.md");
+    const resolved = resolveMacrosForFile(contentDir, filePath, defaultMacros, {
+      baz: "\\mathrm{fromPage}",
+      custom: "\\mathcal{F}",
+    });
+
+    expect(resolved["\\R"]).toBe("\\mathbb{R}");
+    expect(resolved["\\foo"]).toBe("\\mathrm{fromSection}");
+    expect(resolved["\\bar"]).toBe("\\mathrm{fromDirMacros}");
+    expect(resolved["\\baz"]).toBe("\\mathrm{fromPage}");
+    expect(resolved["\\custom"]).toBe("\\mathcal{F}");
+  });
+});
+
+describe("Markdown components, math environments, tables, tasks, and timeline", () => {
+  test("renders numbered math environments, collapsed proofs, and cross-references with excerpts", () => {
+    const src = [
+      "::: definition [概率单纯形] #def-simplex",
+      "向量 $p \\in \\R^K$ 满足 $p_i \\ge 0$ 且 $\\sum_i p_i = 1$。",
+      ":::",
+      "",
+      "::: theorem [平移不变性] #thm-shift",
+      "对任意常数 $c$，Softmax 满足平移不变性。",
+      ":::",
+      "",
+      "::: theorem",
+      "第二个定理自动递增编号。",
+      ":::",
+      "",
+      "::: proof collapsed [简证]",
+      "分子分母同消去 $e^c$ 即可。",
+      ":::",
+      "",
+      "参见 [[def-simplex]] 与 [[#thm-shift]]。",
+    ].join("\n");
+
+    const anchorIndex = new Map<string, AnchorTarget>();
+    const pass1 = renderMarkdown(src, {
+      filePath: "test.md",
+      pageSlug: "test",
+      pageUrl: "/test/",
+      pageTitle: "测试页",
+      macros: defaultMacros,
+      anchorIndex,
+      cacheDir: makeTempDir("folia-cache-"),
+      publicDir: makeTempDir("folia-pub-"),
+      collectOnly: true,
+    });
+
+    for (const a of pass1.anchors) anchorIndex.set(a.id, a);
+    expect(anchorIndex.get("def-simplex")?.label).toBe("定义 1（概率单纯形）");
+    expect(anchorIndex.get("def-simplex")?.kind).toBe("definition");
+    expect(anchorIndex.get("def-simplex")?.excerpt).toContain("向量");
+    expect(anchorIndex.get("thm-shift")?.label).toBe("定理 1（平移不变性）");
+    expect(anchorIndex.get("thm-shift")?.kind).toBe("theorem");
+
+    const pass2 = renderMarkdown(src, {
+      filePath: "test.md",
+      pageSlug: "test",
+      pageUrl: "/test/",
+      pageTitle: "测试页",
+      macros: defaultMacros,
+      anchorIndex,
+      cacheDir: makeTempDir("folia-cache2-"),
+      publicDir: makeTempDir("folia-pub2-"),
+      collectOnly: false,
+    });
+
+    expect(pass2.warnings).toHaveLength(0);
+    expect(pass2.html).toContain('class="math-env math-env-definition" id="def-simplex"');
+    expect(pass2.html).toContain(">定理 1</span>");
+    expect(pass2.html).toContain(">定理 2</span>");
+    expect(pass2.html).toContain('<details class="math-env math-env-proof"');
+    expect(pass2.html).toContain('class="math-env-qed"');
+    expect(pass2.html).toContain('data-target="def-simplex">定义 1（概率单纯形）</a>');
+    expect(pass2.html).toContain('data-target="thm-shift">定理 1（平移不变性）</a>');
+  });
+
+  test("renders built-in gemini/gpt and custom callouts with anchor registration", () => {
+    const src = [
+      "::: gemini [氖基米笔记]",
+      "内置 Gemini 卡片支持。",
+      ":::",
+      "",
+      "::: gpt [GPT 速记]",
+      "内置 GPT 卡片支持。",
+      ":::",
+      "",
+      "::: insight [灵感火花] #callout-spark",
+      "自定义 callout 配置生效。",
+      ":::",
+    ].join("\n");
+
+    const res = renderMarkdown(src, {
+      filePath: "callouts.md",
+      pageSlug: "callouts",
+      pageUrl: "/callouts/",
+      pageTitle: "Callouts",
+      macros: defaultMacros,
+      anchorIndex: new Map(),
+      cacheDir: makeTempDir("folia-c-"),
+      publicDir: makeTempDir("folia-p-"),
+      customCallouts: {
+        insight: { label: "洞见", color: "#8c6bb1" },
+      },
+      collectOnly: false,
+    });
+
+    expect(res.html).toContain("callout-gemini");
+    expect(res.html).toContain("Gemini · 氖基米笔记");
+    expect(res.html).toContain("callout-gpt");
+    expect(res.html).toContain("callout-insight callout-custom");
+    expect(res.html).toContain("洞见 · 灵感火花");
+    const calloutAnchor = res.anchors.find((a) => a.id === "callout-spark");
+    expect(calloutAnchor?.kind).toBe("callout");
+    expect(calloutAnchor?.excerpt).toContain("自定义 callout");
+  });
+
+  test("wraps wide tables, renders task lists, and adds code/math copy controls", () => {
+    const src = [
+      "| A | B | C |",
+      "|---|---|---|",
+      "| 1 | 2 | 3 |",
+      "",
+      "- [x] 已完成 **加粗项**",
+      "- [ ] 待办项 `$x$`",
+      "",
+      "```ts",
+      "const x = 42;",
+      "```",
+      "",
+      "行内公式 $a + b$ 与块级公式：",
+      "",
+      "$$",
+      "\\sum_{i=1}^n i = \\frac{n(n+1)}{2}",
+      "$$",
+    ].join("\n");
+
+    const res = renderMarkdown(src, {
+      filePath: "ux.md",
+      pageSlug: "ux",
+      pageUrl: "/ux/",
+      pageTitle: "UX",
+      macros: defaultMacros,
+      anchorIndex: new Map(),
+      cacheDir: makeTempDir("folia-ux-c-"),
+      publicDir: makeTempDir("folia-ux-p-"),
+      collectOnly: false,
+    });
+
+    expect(res.html).toContain('<div class="table-wrap"><table>');
+    expect(res.html).toMatch(/<\/table>\s*<\/div>/);
+    expect(res.html).toContain('<ul class="task-list">');
+    expect(res.html).toContain("task-list-item");
+    expect(res.html).toContain('type="checkbox" disabled checked');
+    expect(res.html).toContain("<strong>加粗项</strong>");
+    expect(res.html).toContain('class="code-copy-btn"');
+    expect(res.html).toContain('data-tex="a + b"');
+    expect(res.html).toContain('class="math-copy-btn"');
+  });
+
+  test("builds timeline toolbar with entry count, month jump, and sort button", () => {
+    const src = [
+      "## 【2026年1月15日】一月进展",
+      "第一条记录。",
+      "",
+      "## 【2026年2月20日】二月进展",
+      "第二条记录。",
+    ].join("\n");
+
+    const res = renderMarkdown(src, {
+      filePath: "log.md",
+      pageSlug: "log",
+      pageUrl: "/log/",
+      pageTitle: "日志",
+      macros: defaultMacros,
+      anchorIndex: new Map(),
+      cacheDir: makeTempDir("folia-tl-c-"),
+      publicDir: makeTempDir("folia-tl-p-"),
+      isTimelineLayout: true,
+      collectOnly: false,
+    });
+
+    expect(res.html).toContain('data-timeline-toolbar');
+    expect(res.html).toContain("共 2 条记录");
+    expect(res.html).toContain('data-timeline-jump');
+    expect(res.html).toContain('<option value="2026-01">2026-01（1 条）</option>');
+    expect(res.html).toContain('<option value="2026-02">2026-02（1 条）</option>');
+    expect(res.html).toContain('data-timeline-sort');
+    expect(res.html).toContain('data-date="2026-01-15"');
+    expect(res.html).toContain('data-month="2026-02"');
+  });
+});
+
+describe("End-to-end site build", () => {
+  test("builds demo site cleanly with link previews, custom callout CSS, and zero warnings", async () => {
+    const result = await buildSite({
+      rootDir: DEMO_ROOT,
+      basePath: "/",
+      bustConfigCache: true,
+    });
+
+    expect(result.warnings).toHaveLength(0);
+    expect(result.pageCount).toBeGreaterThanOrEqual(4);
+
+    const previewsPath = join(result.outDir, "link-previews.json");
+    expect(existsSync(previewsPath)).toBe(true);
+    const previews = JSON.parse(readFileSync(previewsPath, "utf8")) as Record<
+      string,
+      LinkPreviewItem
+    >;
+    expect(previews["thm-softmax-invariance"]?.kind).toBe("theorem");
+    expect(previews["thm-softmax-invariance"]?.excerpt.length).toBeGreaterThan(5);
+    expect(previews["def-softmax"]?.kind).toBe("definition");
+
+    const widgetsHtml = readFileSync(join(result.outDir, "guide/widgets/index.html"), "utf8");
+    expect(widgetsHtml).toContain('id="folia-custom-callouts"');
+    expect(widgetsHtml).toContain(".callout-insight");
+    expect(widgetsHtml).toContain('class="mobile-toc"');
+    expect(widgetsHtml).toContain('data-target="thm-softmax-invariance"');
+
+    const stylesCss = readFileSync(join(result.outDir, "assets/styles.css"), "utf8");
+    expect(stylesCss).not.toContain("Hoshino En Serif");
+    expect(stylesCss).toContain("Folia En Serif");
+
+    const clientJs = readFileSync(join(result.outDir, "assets/client.js"), "utf8");
+    expect(clientJs).toContain("folia-mode");
+    expect(clientJs).toContain("link-previews.json");
+  });
+
+  test("respects _section.yaml collapsed flag while keeping active section expanded", async () => {
+    const siteRoot = makeTempDir("folia-site-");
+    mkdirSync(join(siteRoot, "content/archive"), { recursive: true });
+
+    writeFileSync(
+      join(siteRoot, "content/index.md"),
+      `---\ntitle: Home\nlayout: home\n---\nWelcome.\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(siteRoot, "content/archive/_section.yaml"),
+      `title: Archive\norder: 20\ncollapsed: true\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(siteRoot, "content/archive/old.md"),
+      `---\ntitle: Old Note\n---\n## Heading\nArchived content.\n`,
+      "utf8",
+    );
+
+    const res = await buildSite({ rootDir: siteRoot, basePath: "/" });
+    expect(res.warnings).toHaveLength(0);
+
+    const homeHtml = readFileSync(join(res.outDir, "index.html"), "utf8");
+    expect(homeHtml).toContain('class="nav-group is-collapsed" data-nav-group="archive"');
+    expect(homeHtml).toContain('aria-expanded="false"');
+
+    const oldHtml = readFileSync(join(res.outDir, "archive/old/index.html"), "utf8");
+    expect(oldHtml).toContain('class="nav-group" data-nav-group="archive" data-has-active="true"');
+    expect(oldHtml).toContain('aria-expanded="true"');
+  });
+});

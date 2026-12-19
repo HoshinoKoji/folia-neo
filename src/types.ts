@@ -16,13 +16,26 @@ export interface MascotConfig {
   quotes?: string[];
 }
 
+export interface CustomCalloutConfig {
+  /** Display badge label shown in callout header */
+  label: string;
+  /** Light-mode accent color (CSS color value, e.g. "#7c6bc4") */
+  color: string;
+  /** Optional light-mode soft background color */
+  bg?: string;
+  /** Optional dark-mode accent color */
+  darkColor?: string;
+  /** Optional dark-mode soft background color */
+  darkBg?: string;
+}
+
 export interface SiteConfig {
   title: string;
   subtitle: string;
   description: string;
   lang: string;
   /**
-   * Deployed URL prefix (e.g. "/hoshino-typst-notes/" on R2/Worker, "/" in local dev).
+   * Deployed URL prefix (e.g. "/my-notes/" on R2/Worker or GitHub Pages, "/" in local dev).
    * Can be overridden via SITE_BASE_PATH or `--base-path`.
    */
   basePath: string;
@@ -33,6 +46,8 @@ export interface SiteConfig {
   outDir: string;
   cacheDir: string;
   mascot?: MascotConfig | false;
+  /** Optional user-defined custom callouts (`::: <key>`) merged on top of built-ins */
+  callouts?: Record<string, CustomCalloutConfig>;
   fonts: {
     zhSerifSource?: string;
     enSerifDir?: string;
@@ -93,7 +108,19 @@ export interface AnchorTarget {
   pageUrl: string;
   pageTitle: string;
   label: string;
+  /** Optional semantic kind (e.g. "page", "heading", "theorem", "definition", "callout") */
+  kind?: string;
   excerpt?: string;
+}
+
+export interface LinkPreviewItem {
+  id: string;
+  pageSlug: string;
+  pageUrl: string;
+  pageTitle: string;
+  label: string;
+  kind?: string;
+  excerpt: string;
 }
 
 export interface BacklinkEntry {
@@ -108,6 +135,7 @@ export interface NavGroup {
   key: string;
   title: string;
   order: number;
+  collapsed?: boolean;
   items: {
     title: string;
     slug: string;

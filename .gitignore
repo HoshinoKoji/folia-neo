@@ -5,3 +5,5 @@ demo/_site/
 demo/.cache/
 .vscode/
 *.log
+__pycache__/
+*.pyc

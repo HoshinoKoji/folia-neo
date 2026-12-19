@@ -8,6 +8,7 @@
     "build": "bun run src/build.ts --root demo",
     "dev": "bun run src/dev.ts --root demo",
     "check": "bun run src/build.ts --root demo --check",
+    "test": "bun test",
     "typecheck": "bunx --bun tsc --noEmit"
   },
   "dependencies": {

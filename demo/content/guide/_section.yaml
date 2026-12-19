@@ -1,2 +1,4 @@
 title: 使用示例
 order: 10
+# Set collapsed: true to collapse this section by default in the sidebar
+collapsed: false

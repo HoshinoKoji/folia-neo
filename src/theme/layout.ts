@@ -1,4 +1,4 @@
-import type { NavGroup, PageRecord, SiteConfig } from "../types.ts";
+import type { CustomCalloutConfig, NavGroup, PageRecord, SiteConfig } from "../types.ts";
 
 function escapeHtml(str: string): string {
   return str
@@ -12,6 +12,60 @@ function joinBase(basePath: string, rel: string): string {
   if (/^https?:\/\//i.test(rel) || rel.startsWith("data:")) return rel;
   const cleanRel = rel.replace(/^\/+/, "");
   return `${basePath}${cleanRel}`;
+}
+
+function sanitizeCalloutKey(key: string): string {
+  return key.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+}
+
+function sanitizeCssValue(value: string | undefined): string {
+  if (!value) return "";
+  return value
+    .replace(/<\/?style[^>]*>/gi, "")
+    .replace(/[{};<>]/g, "")
+    .trim();
+}
+
+function buildCustomCalloutsStyle(callouts?: Record<string, CustomCalloutConfig>): string {
+  if (!callouts) return "";
+  const rules: string[] = [];
+
+  for (const [rawKey, cfg] of Object.entries(callouts)) {
+    const key = sanitizeCalloutKey(rawKey);
+    if (!key || !cfg) continue;
+
+    const color = sanitizeCssValue(cfg.color);
+    const bg = sanitizeCssValue(cfg.bg);
+    const darkColor = sanitizeCssValue(cfg.darkColor);
+    const darkBg = sanitizeCssValue(cfg.darkBg);
+
+    const lightDecls: string[] = [];
+    if (color) lightDecls.push(`--callout-accent: ${color};`);
+    if (bg) {
+      lightDecls.push(`--callout-bg: ${bg};`);
+    } else if (color) {
+      lightDecls.push(`--callout-bg: color-mix(in srgb, ${color} 9%, transparent);`);
+    }
+    if (lightDecls.length > 0) {
+      rules.push(`.callout-${key} { ${lightDecls.join(" ")} }`);
+    }
+
+    const darkDecls: string[] = [];
+    if (darkColor) darkDecls.push(`--callout-accent: ${darkColor};`);
+    if (darkBg) {
+      darkDecls.push(`--callout-bg: ${darkBg};`);
+    } else if (darkColor) {
+      darkDecls.push(`--callout-bg: color-mix(in srgb, ${darkColor} 13%, transparent);`);
+    } else if (!bg && color) {
+      darkDecls.push(`--callout-bg: color-mix(in srgb, ${color} 14%, transparent);`);
+    }
+    if (darkDecls.length > 0) {
+      rules.push(`[data-mode="dark"] .callout-${key} { ${darkDecls.join(" ")} }`);
+    }
+  }
+
+  if (rules.length === 0) return "";
+  return `<style id="folia-custom-callouts">\n${rules.join("\n")}\n  </style>`;
 }
 
 export interface RenderPageOptions {
@@ -31,7 +85,8 @@ export function renderPageHtml(opts: RenderPageOptions): string {
   const fm = page.frontmatter;
   const base = site.basePath;
   const isHome = fm.layout === "home";
-  const showToc = !isHome && page.toc.length > 0;
+  const tocItems = page.toc.filter((t) => t.level >= 2 && t.level <= 4);
+  const showToc = !isHome && tocItems.length > 0;
 
   const pageTitle = isHome ? site.title : `${fm.title} · ${site.title}`;
   const description = fm.description ?? fm.subtitle ?? site.description;
@@ -47,7 +102,14 @@ export function renderPageHtml(opts: RenderPageOptions): string {
           return `<li><a class="nav-link${active}" href="${escapeHtml(item.url)}"><span>${escapeHtml(item.title)}</span>${badge}</a></li>`;
         })
         .join("\n");
-      return `<div class="nav-group"><div class="nav-group-title">${escapeHtml(group.title)}</div><ul class="nav-list">${items}</ul></div>`;
+
+      if (group.key === "_root") {
+        return `<div class="nav-group" data-nav-group="_root"><div class="nav-group-title">${escapeHtml(group.title)}</div><ul class="nav-list">${items}</ul></div>`;
+      }
+
+      const containsActive = group.items.some((item) => item.slug === page.slug);
+      const isCollapsed = Boolean(group.collapsed) && !containsActive;
+      return `<div class="nav-group${isCollapsed ? " is-collapsed" : ""}" data-nav-group="${escapeHtml(group.key)}" data-has-active="${containsActive ? "true" : "false"}"><button class="nav-group-toggle" type="button" aria-expanded="${isCollapsed ? "false" : "true"}"><span>${escapeHtml(group.title)}</span><span class="nav-group-chevron" aria-hidden="true"></span></button><ul class="nav-list">${items}</ul></div>`;
     })
     .join("\n");
 
@@ -71,19 +133,24 @@ export function renderPageHtml(opts: RenderPageOptions): string {
     </div>`;
   }
 
+  const tocListItemsHtml = tocItems
+    .map(
+      (t) =>
+        `<li class="toc-item level-${t.level}"><a href="#${escapeHtml(t.id)}">${escapeHtml(t.text)}</a></li>`,
+    )
+    .join("\n");
+
   const tocHtml = showToc
     ? `<aside class="toc-col" aria-label="本页大纲">
         <div class="toc-title">本页目录</div>
         <ul class="toc-list">
-          ${page.toc
-            .filter((t) => t.level >= 2 && t.level <= 4)
-            .map(
-              (t) =>
-                `<li class="toc-item level-${t.level}"><a href="#${escapeHtml(t.id)}">${escapeHtml(t.text)}</a></li>`,
-            )
-            .join("\n")}
+          ${tocListItemsHtml}
         </ul>
       </aside>`
+    : "";
+
+  const mobileTocHtml = showToc
+    ? `<details class="mobile-toc" id="mobile-toc"><summary class="mobile-toc-summary"><span>本页目录（${tocItems.length}）</span><span class="callout-chevron" aria-hidden="true"></span></summary><ul class="mobile-toc-list">${tocListItemsHtml}</ul></details>`
     : "";
 
   const metaBits: string[] = [];
@@ -180,6 +247,10 @@ export function renderPageHtml(opts: RenderPageOptions): string {
     ? `<link rel="icon" href="${escapeHtml(joinBase(base, "favicon.ico"))}" />`
     : `<link rel="icon" type="image/png" href="${escapeHtml(joinBase(base, "assets/favicon.png"))}" />`;
 
+  const antiFoucScript = `<script>(()=>{try{var d=document.documentElement,m=localStorage.getItem("folia-mode")||localStorage.getItem("hoshino-mode");d.dataset.mode=m==="dark"||m==="light"?m:(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");var t=d.dataset.pageTheme||localStorage.getItem("folia-theme")||localStorage.getItem("hoshino-theme")||d.dataset.defaultTheme||"pastel";d.dataset.theme=t;}catch{}})();</script>`;
+
+  const customCalloutsStyle = buildCustomCalloutsStyle(site.callouts);
+
   const liveReloadScript = opts.devLiveReload
     ? `<script>(() => { const es = new EventSource("/__reload"); es.onmessage = () => location.reload(); })();</script>`
     : "";
@@ -192,9 +263,11 @@ export function renderPageHtml(opts: RenderPageOptions): string {
   <title>${escapeHtml(pageTitle)}</title>
   <meta name="description" content="${escapeHtml(description)}" />
   ${faviconLink}
+  ${antiFoucScript}
   <link rel="stylesheet" href="${escapeHtml(joinBase(base, "assets/katex/katex.min.css"))}" />
   ${customFontsLink}
   <link rel="stylesheet" href="${escapeHtml(joinBase(base, "assets/styles.css"))}" />
+  ${customCalloutsStyle}
 </head>
 <body${fm.fontStyle ? ` data-font="${escapeHtml(fm.fontStyle)}"` : ""}${fm.calloutStyle ? ` data-callout-style="${escapeHtml(fm.calloutStyle)}"` : ""}>
   <header class="topbar">
@@ -233,6 +306,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
     <main class="main-col">
       <div class="article-container">
         ${headerHtml}
+        ${mobileTocHtml}
         <div class="prose">
           ${page.html}
           ${opts.homeCardsHtml ?? ""}
@@ -245,11 +319,13 @@ export function renderPageHtml(opts: RenderPageOptions): string {
     ${tocHtml}
   </div>
 
+  <button class="back-to-top" id="back-to-top" type="button" aria-label="返回顶部" title="返回顶部">↑</button>
+
   <div class="search-backdrop" id="search-backdrop" role="dialog" aria-modal="true" aria-label="全站搜索">
     <div class="search-dialog">
       <div class="search-input-wrap">
         <span>⌕</span>
-        <input class="search-input" id="search-input" type="search" placeholder="搜索标题、日期或正文关键词…" autocomplete="off" />
+        <input class="search-input" id="search-input" type="search" placeholder="搜索标题、日期、章节或正文关键词…" autocomplete="off" />
       </div>
       <div class="search-results" id="search-results"></div>
     </div>

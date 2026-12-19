@@ -41,6 +41,7 @@ export const defaultSiteConfig: SiteConfig = {
   publicDir: "public",
   outDir: "_site",
   cacheDir: ".cache",
+  callouts: {},
   mascot: {
     enabled: true,
     alt: "Folia Neo Mascot",
@@ -135,12 +136,24 @@ export async function loadSiteConfig(
           ...(userCfg.mascot || {}),
         };
 
+  const mergedCallouts: Record<string, import("./types.ts").CustomCalloutConfig> = {
+    ...(defaultSiteConfig.callouts ?? {}),
+  };
+  if (userCfg.callouts) {
+    for (const [rawKey, cfg] of Object.entries(userCfg.callouts)) {
+      const key = rawKey.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+      if (!key || !cfg || typeof cfg.label !== "string" || typeof cfg.color !== "string") continue;
+      mergedCallouts[key] = cfg;
+    }
+  }
+
   return {
     ...defaultSiteConfig,
     ...userCfg,
     basePath: normalizeBasePath(envBase),
     themes: userCfg.themes ?? defaultSiteConfig.themes,
     mascot: mergedMascot,
+    callouts: mergedCallouts,
     fonts: {
       zhSerifSource:
         userCfg.fonts?.zhSerifSource ?? process.env.FONT_ZH_SERIF_DIR ?? defaultSiteConfig.fonts.zhSerifSource,

@@ -8,6 +8,7 @@ import { renderMarkdown } from "./markdown.ts";
 import { renderPageHtml } from "./theme/layout.ts";
 import type {
   AnchorTarget,
+  LinkPreviewItem,
   NavGroup,
   PageFrontmatter,
   PageRecord,
@@ -194,9 +195,14 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
       anchorIndex,
       cacheDir,
       publicDir: publicRoot,
+      customCallouts: site.callouts,
       isTimelineLayout: frontmatter.layout === "timeline",
       collectOnly: true,
     });
+
+    const pageExcerptRaw = (frontmatter.description ?? frontmatter.subtitle ?? plainText).trim();
+    const pageExcerpt =
+      pageExcerptRaw.length > 180 ? `${pageExcerptRaw.slice(0, 180).trim()}…` : pageExcerptRaw;
 
     anchorIndex.set(slug, {
       id: slug,
@@ -204,6 +210,8 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
       pageUrl: url,
       pageTitle: frontmatter.title,
       label: frontmatter.title,
+      kind: "page",
+      excerpt: pageExcerpt,
     });
     for (const anchor of pass1.anchors) {
       anchorIndex.set(anchor.id, anchor);
@@ -243,6 +251,7 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
       anchorIndex,
       cacheDir,
       publicDir: publicRoot,
+      customCallouts: site.callouts,
       isTimelineLayout: page.frontmatter.layout === "timeline",
       collectOnly: false,
     });
@@ -288,6 +297,7 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
         key: page.sectionKey,
         title: meta.title,
         order: meta.order,
+        collapsed: meta.collapsed,
         items: [],
       });
     }
@@ -353,7 +363,7 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
       (p) =>
         `${p.frontmatter.title} ${p.frontmatter.subtitle ?? ""} ${(p.frontmatter.tags ?? []).join(" ")} ${p.plainText}`,
     ),
-    "本页目录导览搜索输入关键词匹配笔记夹注色板柔雾粉蓝经典藏青暖纸书卷上一篇下一篇引用了本页的记录脚注展开收起日志",
+    "本页目录导览搜索输入关键词匹配笔记夹注色板柔雾粉蓝经典藏青暖纸书卷上一篇下一篇引用了本页的记录脚注展开收起日志定理引理命题推论定义注记例证明复制已复制按月份跳转切换倒序正序共条记录章节回到顶部",
   ].join("\n");
 
   const hasCustomFontsCss = buildSubsetFonts(ENGINE_ROOT, site, outDir, cacheDir, corpus);
@@ -413,6 +423,21 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
     content: p.plainText,
   }));
   writeFileSync(join(outDir, "search-index.json"), JSON.stringify(searchIndex), "utf8");
+
+  // Write compact anchor preview map for WikiLink hover popovers
+  const linkPreviews: Record<string, LinkPreviewItem> = {};
+  for (const [key, target] of anchorIndex.entries()) {
+    linkPreviews[key] = {
+      id: target.id,
+      pageSlug: target.pageSlug,
+      pageUrl: target.pageUrl,
+      pageTitle: target.pageTitle,
+      label: target.label,
+      kind: target.kind,
+      excerpt: target.excerpt ?? "",
+    };
+  }
+  writeFileSync(join(outDir, "link-previews.json"), JSON.stringify(linkPreviews), "utf8");
 
   return {
     site,

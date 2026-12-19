@@ -80,7 +80,7 @@ def main() -> int:
         if run_subset(src, dest, text_file, extra_unicodes=latin_unicodes):
             rules.append(
                 f"""@font-face {{
-  font-family: "Hoshino En Serif";
+  font-family: "Folia En Serif";
   src: url("{base_path}fonts/{out_name}") format("woff2");
   font-weight: {weight};
   font-style: {style};
@@ -104,7 +104,7 @@ def main() -> int:
             print(f"[fonts] Generated {out_name} ({size_kb:.1f} KB)")
             rules.append(
                 f"""@font-face {{
-  font-family: "Hoshino Zh Serif";
+  font-family: "Folia Zh Serif";
   src: url("{base_path}fonts/{out_name}") format("woff2");
   font-weight: {weight};
   font-style: normal;

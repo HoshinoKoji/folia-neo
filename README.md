@@ -10,16 +10,19 @@
 
 ## Highlights
 
-- **Fluid responsive typography** with three built-in light/dark color palettes: default low-saturation pastel blue-pink (`pastel`), classic navy & cinnabar (`classic`), and warm `parchment`.
-- **Three-tier reusable KaTeX macros**: global `macros.ts` → directory `_macros.yaml` → per-page YAML frontmatter `macros`, pre-rendered at build time with self-hosted KaTeX fonts.
-- **Flexible layouts & banners**: standard documents, automatic `layout: timeline` chronological logs, plus `card` / `bleed` hero banners (image or gradient).
-- **Extensible fenced widgets**:
-  - Callout cards (`::: note`, `::: tip`, `::: warn`, `::: claude`, `::: deepseek`) with `left` / `top` accent border modes (automatic `top` inside timelines) and `collapsed` toggles.
-  - Inline timelines (`:::: timeline` + `::: item`), multi-column / bilingual `:::: parallel`, collapsible `::: details`, and classical inline annotations `〈…〉`.
-  - Cross-page `[[wikilinks]]` with build-time validation and automatic backlinks.
+- **Fluid responsive typography & themes** with three built-in light/dark color palettes (`pastel`, `classic`, `parchment`) and anti-FOUC theme/dark-mode restoration before first paint.
+- **Three-tier reusable KaTeX macros**: global `macros.ts` → directory `_macros.yaml` → per-page YAML frontmatter `macros`, pre-rendered at build time with self-hosted KaTeX fonts and click-to-copy LaTeX source.
+- **Numbered academic math environments**: built-in `theorem`, `lemma`, `proposition`, `corollary`, `definition`, `remark`, `example`, and `proof` containers with automatic per-page numbering, optional `collapsed` folding, and `#id` cross-references.
+- **Extensible callouts & fenced widgets**:
+  - Built-in callouts (`note`, `tip`, `warn`, `quote`, `claude`, `deepseek`, `gemini`, `gpt`) with `left` / `top` accent border modes (automatic `top` inside timelines) and `collapsed` toggles, plus user-extensible `callouts` in `site.config.ts`.
+  - Inline timelines (`:::: timeline` + `::: item`), multi-column / bilingual `:::: parallel`, collapsible `::: details`, classical inline annotations `〈…〉`, GFM task lists (`- [x]` / `- [ ]`), and responsive horizontally scrollable table wrappers.
   - Framed embedded ` ```cetz ` / ` ```typst ` SVG diagrams with SHA-256 caching.
-- **Self-hosted subset fonts**: optional `fonttools` pipeline to subset Source Han Serif SC and EB Garamond to exact-charset WOFF2 files.
-- **Customizable sidebar mascot**: ships with an original pastel chibi catgirl sticker & favicon and supports full override (or disabling) via `site.config.ts`.
+- **WikiLinks, hover previews & backlinks**: cross-page `[[wikilinks]]` with build-time validation, automatic backlink panels, and instant hover preview cards backed by `link-previews.json`.
+- **Navigation, timelines & reading UX**:
+  - Collapsible sidebar sections via `_section.yaml` (`collapsed: true`), mobile collapsible TOC, and flexible `card` / `bleed` hero banners (image or gradient).
+  - Full-page `layout: timeline` chronological logs with chronological sort toggle and month quick-jump dropdown.
+  - Zero-backend keyboard-navigable search (`/` or `⌘K`) with match highlights and direct heading jumps, one-click code copy buttons, and an interactive image/diagram lightbox.
+- **Self-hosted subset fonts & customizable mascot**: optional `fonttools` pipeline to subset Source Han Serif SC and EB Garamond to exact-charset WOFF2 files, plus a pastel chibi catgirl sticker & favicon overridable (or removable) via `site.config.ts`.
 
 ## Using as a Git Submodule
 
@@ -48,6 +51,13 @@ Override defaults cleanly in your notes repo's `site.config.ts` and `macros.ts`:
 export default {
   title: "My Research Notes",
   defaultTheme: "pastel",
+  callouts: {
+    insight: {
+      label: "Insight",
+      color: "#8c6bb1",
+      darkColor: "#b698df",
+    },
+  },
   mascot: {
     image: "/assets/my-sticker.webp",
     label: "Crafted with Folia Neo",
@@ -56,13 +66,15 @@ export default {
 };
 ```
 
-## Local Demo
+## Local Demo & Development
 
 ```bash
 bun install
-bun run dev      # preview demo/ at http://localhost:4321
-bun run check    # verify demo Markdown, KaTeX macros, and wikilinks
-bun run build    # build demo/_site/
+bun run dev        # preview demo/ at http://localhost:4321
+bun run typecheck  # run TypeScript type checks
+bun test           # run unit and integration tests
+bun run check      # verify demo Markdown, KaTeX macros, and wikilinks
+bun run build      # build demo/_site/
 ```
 
 ## License

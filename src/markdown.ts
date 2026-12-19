@@ -3,9 +3,10 @@ import katex from "katex";
 import MarkdownIt from "markdown-it";
 import type StateBlock from "markdown-it/lib/rules_block/state_block.mjs";
 import type StateInline from "markdown-it/lib/rules_inline/state_inline.mjs";
+import type Token from "markdown-it/lib/token.mjs";
 import { parseDiagramInfo, renderDiagramBlock } from "./cetz.ts";
 import { registerComponentsPlugin } from "./components/index.ts";
-import type { AnchorTarget, TocItem } from "./types.ts";
+import type { AnchorTarget, CustomCalloutConfig, TocItem } from "./types.ts";
 
 export interface RenderMarkdownOptions {
   filePath: string;
@@ -16,6 +17,7 @@ export interface RenderMarkdownOptions {
   anchorIndex: Map<string, AnchorTarget>;
   cacheDir: string;
   publicDir: string;
+  customCallouts?: Record<string, CustomCalloutConfig>;
   isTimelineLayout?: boolean;
   /** Pass 1 collects anchors only; Pass 2 resolves links & warnings */
   collectOnly?: boolean;
@@ -206,25 +208,186 @@ function registerMathPlugin(
     return false;
   });
 
-  md.renderer.rules.math_inline = (tokens, idx) =>
-    `<span class="math-inline">${renderLatex(
+  md.renderer.rules.math_inline = (tokens, idx) => {
+    const tex = tokens[idx].content.trim();
+    const rendered = renderLatex(
       tokens[idx].content,
       false,
       macros,
       filePath,
       warnings,
       collectOnly,
-    )}</span>`;
+    );
+    return `<span class="math-inline" data-tex="${escapeHtml(tex)}" title="双击复制 LaTeX 源码">${rendered}</span>`;
+  };
 
-  md.renderer.rules.math_block = (tokens, idx) =>
-    `<div class="math-block">${renderLatex(
+  md.renderer.rules.math_block = (tokens, idx) => {
+    const tex = tokens[idx].content.trim();
+    const rendered = renderLatex(
       tokens[idx].content,
       true,
       macros,
       filePath,
       warnings,
       collectOnly,
-    )}</div>\n`;
+    );
+    return `<div class="math-block" data-tex="${escapeHtml(tex)}"><button class="math-copy-btn" type="button" aria-label="复制 LaTeX 源码" title="复制 LaTeX 源码">TeX</button><div class="math-block-inner">${rendered}</div></div>\n`;
+  };
+}
+
+function addTokenClass(tok: Token, cls: string): void {
+  const existing = tok.attrGet("class");
+  if (!existing) {
+    tok.attrSet("class", cls);
+  } else if (!existing.split(/\s+/).includes(cls)) {
+    tok.attrSet("class", `${existing} ${cls}`);
+  }
+}
+
+/**
+ * GFM task list core rule: converts `- [ ] ...`, `- [x] ...`, `- [X] ...`
+ * while preserving native inline Markdown (links, bold, code, math).
+ */
+function registerTaskListPlugin(md: MarkdownIt): void {
+  md.core.ruler.after("inline", "task_lists", (state) => {
+    const tokens = state.tokens;
+    const listStack: Token[] = [];
+
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (tok.type === "bullet_list_open" || tok.type === "ordered_list_open") {
+        listStack.push(tok);
+        continue;
+      }
+      if (tok.type === "bullet_list_close" || tok.type === "ordered_list_close") {
+        listStack.pop();
+        continue;
+      }
+      if (tok.type !== "list_item_open") continue;
+
+      const paraTok = tokens[i + 1];
+      const inlineTok = tokens[i + 2];
+      if (
+        !paraTok ||
+        paraTok.type !== "paragraph_open" ||
+        !inlineTok ||
+        inlineTok.type !== "inline" ||
+        !inlineTok.children ||
+        inlineTok.children.length === 0
+      ) {
+        continue;
+      }
+
+      const firstChild = inlineTok.children[0];
+      if (firstChild.type !== "text") continue;
+
+      const match = /^\[([ xX])\] /.exec(firstChild.content);
+      if (!match) continue;
+
+      const checked = match[1].toLowerCase() === "x";
+      firstChild.content = firstChild.content.slice(match[0].length);
+      if (firstChild.content.length === 0) {
+        inlineTok.children.shift();
+      }
+
+      const checkboxTok = new state.Token("html_inline", "", 0);
+      checkboxTok.content = `<input class="task-checkbox" type="checkbox" disabled${checked ? " checked" : ""} aria-label="${checked ? "已完成" : "未完成"}" />`;
+      inlineTok.children.unshift(checkboxTok);
+
+      addTokenClass(tok, "task-list-item");
+      if (checked) {
+        addTokenClass(tok, "is-checked");
+      }
+
+      const parentList = listStack[listStack.length - 1];
+      if (parentList && parentList.type === "bullet_list_open") {
+        addTokenClass(parentList, "task-list");
+      }
+    }
+  });
+}
+
+function truncateExcerpt(text: string, maxLen = 180): string {
+  const cleaned = text.replace(/\s+/g, " ").trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  return `${cleaned.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+function extractInlinePlainText(inlineTok: Token): string {
+  if (!inlineTok.children || inlineTok.children.length === 0) {
+    return inlineTok.content
+      .replace(/\{#[a-zA-Z0-9_-]+\}/g, "")
+      .replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g, "$2")
+      .replace(/\[\[#?([^\]]+)\]\]/g, "$1")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  const parts: string[] = [];
+  for (const child of inlineTok.children) {
+    switch (child.type) {
+      case "text":
+      case "code_inline":
+        parts.push(child.content);
+        break;
+      case "math_inline":
+        parts.push(child.content.trim());
+        break;
+      case "wikilink": {
+        const pipeIdx = child.content.indexOf("|");
+        const label =
+          pipeIdx === -1
+            ? child.content.trim().replace(/^#/, "")
+            : child.content.slice(pipeIdx + 1).trim();
+        parts.push(label);
+        break;
+      }
+      case "classical_inline_note":
+        parts.push(`〈${child.content}〉`);
+        break;
+      case "image":
+        if (child.content) parts.push(child.content);
+        break;
+      case "softbreak":
+      case "hardbreak":
+        parts.push(" ");
+        break;
+      default:
+        break;
+    }
+  }
+  return parts.join("").replace(/\s+/g, " ").trim();
+}
+
+function extractHeadingExcerpt(tokens: Token[], headingOpenIdx: number, maxLen = 180): string {
+  let j = headingOpenIdx + 1;
+  while (j < tokens.length && tokens[j].type !== "heading_close") {
+    j++;
+  }
+  j++; // move past heading_close
+
+  const parts: string[] = [];
+  let totalLen = 0;
+
+  while (j < tokens.length && tokens[j].type !== "heading_open") {
+    const tok = tokens[j];
+    if (tok.type === "inline") {
+      const text = extractInlinePlainText(tok);
+      if (text) {
+        parts.push(text);
+        totalLen += text.length + 1;
+      }
+    } else if (tok.type === "math_block") {
+      const text = tok.content.replace(/\s+/g, " ").trim();
+      if (text) {
+        parts.push(text);
+        totalLen += text.length + 1;
+      }
+    }
+    if (totalLen >= maxLen + 20) break;
+    j++;
+  }
+
+  return truncateExcerpt(parts.join(" "), maxLen);
 }
 
 /**
@@ -340,10 +503,14 @@ function extractFootnotes(raw: string): {
 function wrapTimelineEntries(html: string): string {
   // Split at top-level <h2> tags while keeping any intro content before the first <h2>
   const parts = html.split(/(?=<h2\b[^>]*>)/);
-  if (parts.length <= 1) return html;
+  const hasLeadingIntro = parts.length > 0 && !/^<h2\b/.test(parts[0].trimStart());
+  const intro = hasLeadingIntro ? parts[0].trim() : "";
+  const rawEntries = hasLeadingIntro ? parts.slice(1) : parts;
+  if (rawEntries.length === 0) return html;
 
-  const intro = parts[0].trim();
-  const entries = parts.slice(1).map((chunk) => {
+  const monthCounts = new Map<string, number>();
+
+  const entries = rawEntries.map((chunk) => {
     const headMatch = /^<h2\b([^>]*)>([\s\S]*?)<\/h2>([\s\S]*)$/.exec(chunk);
     if (!headMatch) return chunk;
     const attrs = headMatch[1];
@@ -360,12 +527,19 @@ function wrapTimelineEntries(html: string): string {
         ? plainHeading.replace(/【?\d{4}年\d{1,2}月\d{1,2}日】?/, "").trim()
         : "";
 
+    let dateAttrs = "";
+    if (dateInfo) {
+      const ym = dateInfo.display.slice(0, 7);
+      monthCounts.set(ym, (monthCounts.get(ym) ?? 0) + 1);
+      dateAttrs = ` data-date="${escapeHtml(dateInfo.display)}" data-month="${escapeHtml(ym)}"`;
+    }
+
     const anchorLink = entryId
       ? `<a class="heading-anchor" href="#${entryId}" aria-label="锚点链接">#</a>`
       : "";
 
     return [
-      `<article class="timeline-entry"${entryId ? ` id="${entryId}"` : ""}>`,
+      `<article class="timeline-entry"${entryId ? ` id="${entryId}"` : ""}${dateAttrs}>`,
       `<div class="timeline-dot" aria-hidden="true"></div>`,
       `<div class="timeline-card">`,
       `<header class="timeline-entry-head">`,
@@ -379,9 +553,28 @@ function wrapTimelineEntries(html: string): string {
     ].join("");
   });
 
+  let toolbarHtml = "";
+  if (entries.length >= 2) {
+    let monthSelectHtml = "";
+    if (monthCounts.size >= 2) {
+      const monthOptions = Array.from(monthCounts.entries())
+        .map(
+          ([ym, count]) =>
+            `<option value="${escapeHtml(ym)}">${escapeHtml(ym)}（${count} 条）</option>`,
+        )
+        .join("");
+      monthSelectHtml = `<select class="timeline-jump" data-timeline-jump aria-label="按月份快速跳转"><option value="">按月份跳转…</option>${monthOptions}</select>`;
+    }
+    toolbarHtml =
+      `<div class="timeline-toolbar" data-timeline-toolbar>` +
+      `<div class="timeline-toolbar-left"><span class="timeline-count">共 ${entries.length} 条记录</span>${monthSelectHtml}</div>` +
+      `<div class="timeline-toolbar-right"><button class="timeline-sort-btn" type="button" data-timeline-sort aria-pressed="false">切换倒序 ⇅</button></div>` +
+      `</div>`;
+  }
+
   return [
     intro ? `<div class="timeline-intro">${intro}</div>` : "",
-    `<div class="page-timeline"><div class="timeline-track">${entries.join("\n")}</div></div>`,
+    `<div class="page-timeline">${toolbarHtml}<div class="timeline-track">${entries.join("\n")}</div></div>`,
   ].join("\n");
 }
 
@@ -415,8 +608,23 @@ export function renderMarkdown(
     },
   });
 
-  registerComponentsPlugin(md);
+  registerComponentsPlugin(md, {
+    customCallouts: options.customCallouts,
+    onRegisterAnchor(anchor) {
+      usedIds.add(anchor.id);
+      anchors.push({
+        id: anchor.id,
+        pageSlug: options.pageSlug,
+        pageUrl: options.pageUrl,
+        pageTitle: options.pageTitle,
+        label: anchor.label,
+        kind: anchor.kind,
+        excerpt: anchor.excerpt,
+      });
+    },
+  });
   registerMathPlugin(md, options.macros, options.filePath, warnings, !!options.collectOnly);
+  registerTaskListPlugin(md);
   registerInlineNotePlugin(md, () => {
     hasInlineNotes = true;
   });
@@ -469,6 +677,22 @@ export function renderMarkdown(
     return true;
   });
 
+  // Wrap wide Markdown tables in a scrollable container
+  const defaultTableOpen = md.renderer.rules.table_open;
+  md.renderer.rules.table_open = (tokens, idx, mdOpts, envArg, self) => {
+    const rendered = defaultTableOpen
+      ? defaultTableOpen(tokens, idx, mdOpts, envArg, self)
+      : self.renderToken(tokens, idx, mdOpts);
+    return `<div class="table-wrap">${rendered}`;
+  };
+  const defaultTableClose = md.renderer.rules.table_close;
+  md.renderer.rules.table_close = (tokens, idx, mdOpts, envArg, self) => {
+    const rendered = defaultTableClose
+      ? defaultTableClose(tokens, idx, mdOpts, envArg, self)
+      : self.renderToken(tokens, idx, mdOpts);
+    return `${rendered}</div>\n`;
+  };
+
   // Intercept fenced blocks for cetz / typst diagrams
   const defaultFence = md.renderer.rules.fence;
   md.renderer.rules.fence = (tokens, idx, mdOpts, env, self) => {
@@ -486,10 +710,7 @@ export function renderMarkdown(
     const rendered = defaultFence
       ? defaultFence(tokens, idx, mdOpts, env, self)
       : self.renderToken(tokens, idx, mdOpts);
-    if (langLabel) {
-      return `<div class="code-block" data-lang="${escapeHtml(langLabel)}"><span class="code-lang">${escapeHtml(langLabel)}</span>${rendered}</div>`;
-    }
-    return `<div class="code-block">${rendered}</div>`;
+    return `<div class="code-block"${langLabel ? ` data-lang="${escapeHtml(langLabel)}"` : ""}><div class="code-block-bar">${langLabel ? `<span class="code-lang">${escapeHtml(langLabel)}</span>` : "<span></span>"}<button class="code-copy-btn" type="button" aria-label="复制代码" title="复制代码">复制</button></div>${rendered}</div>`;
   };
 
   // Track current heading section so outbound links know which entry cited them
@@ -537,6 +758,7 @@ export function renderMarkdown(
         tok.meta = { headingId: primaryId, plainText, level };
 
         const displayLabel = dateInfo ? dateInfo.display : plainText;
+        const headingExcerpt = extractHeadingExcerpt(tokens, i, 180);
         toc.push({
           id: primaryId,
           text: plainText.replace(/^【|】$/g, ""),
@@ -550,6 +772,8 @@ export function renderMarkdown(
           pageUrl: options.pageUrl,
           pageTitle: options.pageTitle,
           label: displayLabel,
+          kind: "heading",
+          excerpt: headingExcerpt,
         });
 
         // Also register standardized date alias if customId differs from YYYYMMDD
@@ -560,6 +784,8 @@ export function renderMarkdown(
             pageUrl: `${options.pageUrl}#${primaryId}`,
             pageTitle: options.pageTitle,
             label: dateInfo.display,
+            kind: "heading",
+            excerpt: headingExcerpt,
           });
         }
       }
@@ -567,17 +793,16 @@ export function renderMarkdown(
       for (const child of tok.children) {
         if (child.type === "inline_anchor") {
           const anchorId = child.content;
-          const cleanLabel = tok.content
-            .replace(/\{#[a-zA-Z0-9_-]+\}/g, "")
-            .replace(/[*_`]/g, "")
-            .trim()
-            .slice(0, 48);
+          const plainInline = extractInlinePlainText(tok);
+          const cleanLabel = plainInline.slice(0, 48);
           anchors.push({
             id: anchorId,
             pageSlug: options.pageSlug,
             pageUrl: options.pageUrl,
             pageTitle: options.pageTitle,
             label: cleanLabel || anchorId,
+            kind: "anchor",
+            excerpt: truncateExcerpt(plainInline, 180),
           });
         }
       }
@@ -623,7 +848,8 @@ export function renderMarkdown(
   md.renderer.rules.wikilink = (toks, idx) => {
     const raw = toks[idx].content;
     const pipeIdx = raw.indexOf("|");
-    const targetId = (pipeIdx === -1 ? raw : raw.slice(0, pipeIdx)).trim();
+    const rawTarget = (pipeIdx === -1 ? raw : raw.slice(0, pipeIdx)).trim();
+    const targetId = rawTarget.replace(/^#/, "");
     const customLabel = pipeIdx === -1 ? undefined : raw.slice(pipeIdx + 1).trim();
 
     outboundLinks.push({

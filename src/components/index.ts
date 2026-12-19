@@ -1,5 +1,6 @@
 import type MarkdownIt from "markdown-it";
 import type StateBlock from "markdown-it/lib/rules_block/state_block.mjs";
+import type { CustomCalloutConfig } from "../types.ts";
 
 export interface ComponentMeta {
   name: string;
@@ -8,6 +9,8 @@ export interface ComponentMeta {
   flags: Set<string>;
   id?: string;
   date?: string;
+  /** Computed display label for numbered/unnumbered environments (e.g. "定理 1") */
+  numberedLabel?: string;
 }
 
 export interface ComponentDefinition {
@@ -16,12 +19,57 @@ export interface ComponentDefinition {
   renderClose: (meta: ComponentMeta) => string;
 }
 
+export interface RegisteredBlockAnchor {
+  id: string;
+  label: string;
+  kind: string;
+  excerpt: string;
+}
+
+export interface RegisterComponentsOptions {
+  customCallouts?: Record<string, CustomCalloutConfig>;
+  onRegisterAnchor?: (anchor: RegisteredBlockAnchor) => void;
+}
+
+interface RuntimeComponentDefinition {
+  renderOpen: (meta: ComponentMeta) => string;
+  renderClose: (meta: ComponentMeta) => string;
+  prepare?: (meta: ComponentMeta, excerpt: string) => ComponentMeta;
+}
+
 function escapeHtml(str: string): string {
   return str
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+function extractPlainExcerpt(lines: string[], maxLen = 180): string {
+  const cleaned = lines
+    .filter((line) => !/^\s*:{3,}/.test(line) && !/^\s*```/.test(line))
+    .map((line) =>
+      line
+        .replace(/^\s{0,3}#{1,6}\s+/, "")
+        .replace(/^\s*>\s?/, "")
+        .replace(/^\s*(?:[-*+]|\d+\.)\s+(?:\[[ xX]\]\s+)?/, ""),
+    )
+    .join(" ")
+    .replace(/\{#[a-zA-Z0-9_-]+\}/g, "")
+    .replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g, "$2")
+    .replace(/\[\[#?([^\]]+)\]\]/g, "$1")
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\$\$([\s\S]*?)\$\$/g, "$1")
+    .replace(/\$([^$\n]+)\$/g, "$1")
+    .replace(/\*\*|__|~~|`/g, "")
+    .replace(/(^|\s)[*_](?=\S)|(?<=\S)[*_](?=\s|$|[.,;:!?，。；：！？])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (cleaned.length <= maxLen) return cleaned;
+  return `${cleaned.slice(0, maxLen - 1).trimEnd()}…`;
 }
 
 function parseContainerHeader(raw: string): ComponentMeta | null {
@@ -75,12 +123,52 @@ function parseContainerHeader(raw: string): ComponentMeta | null {
 const CALLOUT_LABELS: Record<string, { label: string; kind: string }> = {
   claude: { label: "Claude", kind: "claude" },
   deepseek: { label: "DeepSeek", kind: "deepseek" },
+  gemini: { label: "Gemini", kind: "gemini" },
+  gpt: { label: "GPT", kind: "gpt" },
   note: { label: "笔记", kind: "note" },
   tip: { label: "提示", kind: "tip" },
   warn: { label: "注意", kind: "warn" },
   warning: { label: "注意", kind: "warn" },
   quote: { label: "摘录", kind: "quote" },
 };
+
+const MATH_ENV_CONFIG: Record<string, { label: string; numbered: boolean }> = {
+  theorem: { label: "定理", numbered: true },
+  lemma: { label: "引理", numbered: true },
+  proposition: { label: "命题", numbered: true },
+  corollary: { label: "推论", numbered: true },
+  definition: { label: "定义", numbered: true },
+  remark: { label: "注记", numbered: true },
+  example: { label: "例", numbered: true },
+  proof: { label: "证明", numbered: false },
+};
+
+function renderCalloutOpen(
+  meta: ComponentMeta,
+  label: string,
+  classSuffix: string,
+  isCustom = false,
+): string {
+  const tagText = meta.title ? `${label} · ${meta.title}` : label;
+  const idAttr = meta.id ? ` id="${escapeHtml(meta.id)}"` : "";
+  const customClass = isCustom ? " callout-custom" : "";
+  const accentClass = meta.flags.has("top")
+    ? " callout-accent-top"
+    : meta.flags.has("left")
+      ? " callout-accent-left"
+      : "";
+  if (meta.flags.has("collapsed")) {
+    return `<details class="callout callout-${classSuffix}${customClass}${accentClass}"${idAttr}><summary class="callout-header"><span class="callout-badge">${escapeHtml(tagText)}</span><span class="callout-chevron" aria-hidden="true"></span></summary><div class="callout-body">\n`;
+  }
+  return `<aside class="callout callout-${classSuffix}${customClass}${accentClass}"${idAttr}><div class="callout-header"><span class="callout-badge">${escapeHtml(tagText)}</span></div><div class="callout-body">\n`;
+}
+
+function renderCalloutClose(meta: ComponentMeta): string {
+  if (meta.flags.has("collapsed")) {
+    return `</div></details>\n`;
+  }
+  return `</div></aside>\n`;
+}
 
 /**
  * Extensible component registry.
@@ -92,24 +180,9 @@ export const componentRegistry: ComponentDefinition[] = [
     names: Object.keys(CALLOUT_LABELS),
     renderOpen(meta) {
       const preset = CALLOUT_LABELS[meta.name] ?? { label: meta.name, kind: "note" };
-      const tagText = meta.title ? `${preset.label} · ${meta.title}` : preset.label;
-      const idAttr = meta.id ? ` id="${escapeHtml(meta.id)}"` : "";
-      const accentClass = meta.flags.has("top")
-        ? " callout-accent-top"
-        : meta.flags.has("left")
-          ? " callout-accent-left"
-          : "";
-      if (meta.flags.has("collapsed")) {
-        return `<details class="callout callout-${preset.kind}${accentClass}"${idAttr}><summary class="callout-header"><span class="callout-badge">${escapeHtml(tagText)}</span><span class="callout-chevron" aria-hidden="true"></span></summary><div class="callout-body">\n`;
-      }
-      return `<aside class="callout callout-${preset.kind}${accentClass}"${idAttr}><div class="callout-header"><span class="callout-badge">${escapeHtml(tagText)}</span></div><div class="callout-body">\n`;
+      return renderCalloutOpen(meta, preset.label, preset.kind, false);
     },
-    renderClose(meta) {
-      if (meta.flags.has("collapsed")) {
-        return `</div></details>\n`;
-      }
-      return `</div></aside>\n`;
-    },
+    renderClose: renderCalloutClose,
   },
 
   // 2. Inline Timeline container (`:::: timeline` + `::: item 2026-01-29 [Title]`)
@@ -199,7 +272,7 @@ export const componentRegistry: ComponentDefinition[] = [
   },
 ];
 
-const componentMap = new Map<string, ComponentDefinition>();
+const componentMap = new Map<string, RuntimeComponentDefinition>();
 for (const def of componentRegistry) {
   for (const name of def.names) {
     componentMap.set(name, def);
@@ -209,10 +282,110 @@ for (const def of componentRegistry) {
 /**
  * Markdown-it block rule for nested fenced containers (`:::`, `::::`, ...).
  */
-export function registerComponentsPlugin(md: MarkdownIt): void {
+export function registerComponentsPlugin(
+  md: MarkdownIt,
+  opts?: RegisterComponentsOptions,
+): void {
+  const localMap = new Map<string, RuntimeComponentDefinition>(componentMap);
+  const mathCounters = new Map<string, number>();
+  const onRegisterAnchor = opts?.onRegisterAnchor;
+
+  // Register built-in callouts with optional anchor registration
+  for (const [key, preset] of Object.entries(CALLOUT_LABELS)) {
+    localMap.set(key, {
+      prepare(meta, excerpt) {
+        if (meta.id && onRegisterAnchor) {
+          const tagText = meta.title ? `${preset.label} · ${meta.title}` : preset.label;
+          onRegisterAnchor({
+            id: meta.id,
+            label: tagText,
+            kind: "callout",
+            excerpt,
+          });
+        }
+        return meta;
+      },
+      renderOpen: (meta) => renderCalloutOpen(meta, preset.label, preset.kind, false),
+      renderClose: renderCalloutClose,
+    });
+  }
+
+  // Register user-configured custom callouts (may extend or override built-ins)
+  if (opts?.customCallouts) {
+    for (const [rawKey, cfg] of Object.entries(opts.customCallouts)) {
+      const normalizedKey = rawKey.trim().toLowerCase();
+      if (!normalizedKey) continue;
+      const safeKey =
+        normalizedKey.replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "custom";
+
+      localMap.set(normalizedKey, {
+        prepare(meta, excerpt) {
+          if (meta.id && onRegisterAnchor) {
+            const tagText = meta.title ? `${cfg.label} · ${meta.title}` : cfg.label;
+            onRegisterAnchor({
+              id: meta.id,
+              label: tagText,
+              kind: "callout",
+              excerpt,
+            });
+          }
+          return meta;
+        },
+        renderOpen: (meta) => renderCalloutOpen(meta, cfg.label, safeKey, true),
+        renderClose: renderCalloutClose,
+      });
+    }
+  }
+
+  // Register theorem / definition / proof math environments with per-page counters
+  for (const [kind, cfg] of Object.entries(MATH_ENV_CONFIG)) {
+    const isProof = kind === "proof";
+    localMap.set(kind, {
+      prepare(meta, excerpt) {
+        let numberedLabel = cfg.label;
+        if (cfg.numbered) {
+          const nextNum = (mathCounters.get(kind) ?? 0) + 1;
+          mathCounters.set(kind, nextNum);
+          numberedLabel = `${cfg.label} ${nextNum}`;
+        }
+        const preparedMeta: ComponentMeta = { ...meta, numberedLabel };
+        if (meta.id && onRegisterAnchor) {
+          onRegisterAnchor({
+            id: meta.id,
+            label: meta.title ? `${numberedLabel}（${meta.title}）` : numberedLabel,
+            kind,
+            excerpt,
+          });
+        }
+        return preparedMeta;
+      },
+      renderOpen(meta) {
+        const numberedLabel = meta.numberedLabel ?? cfg.label;
+        const idAttr = meta.id ? ` id="${escapeHtml(meta.id)}"` : "";
+        const titleSpan = meta.title
+          ? `<span class="math-env-title">（${escapeHtml(meta.title)}）</span>`
+          : "";
+        if (meta.flags.has("collapsed")) {
+          return `<details class="math-env math-env-${kind}"${idAttr}><summary class="math-env-head"><span class="math-env-label">${escapeHtml(numberedLabel)}</span>${titleSpan}<span class="callout-chevron" aria-hidden="true"></span></summary><div class="math-env-body">\n`;
+        }
+        const anchorLink = meta.id
+          ? `<a class="heading-anchor" href="#${escapeHtml(meta.id)}" aria-label="锚点链接">#</a>`
+          : "";
+        return `<section class="math-env math-env-${kind}"${idAttr}><div class="math-env-head"><span class="math-env-label">${escapeHtml(numberedLabel)}</span>${titleSpan}${anchorLink}</div><div class="math-env-body">\n`;
+      },
+      renderClose(meta) {
+        const qed = isProof ? '<span class="math-env-qed" aria-hidden="true">□</span>' : "";
+        if (meta.flags.has("collapsed")) {
+          return `\n${qed}</div></details>\n`;
+        }
+        return `\n${qed}</div></section>\n`;
+      },
+    });
+  }
+
   md.block.ruler.before(
     "fence",
-    "hoshino_container",
+    "folia_container",
     (state: StateBlock, startLine: number, endLine: number, silent: boolean) => {
       const startPos = state.bMarks[startLine] + state.tShift[startLine];
       const maxPos = state.eMarks[startLine];
@@ -225,7 +398,7 @@ export function registerComponentsPlugin(md: MarkdownIt): void {
       const meta = parseContainerHeader(openMatch[2]);
       if (!meta) return false;
 
-      const def = componentMap.get(meta.name);
+      const def = localMap.get(meta.name);
       if (!def) return false;
 
       if (silent) return true;
@@ -254,23 +427,33 @@ export function registerComponentsPlugin(md: MarkdownIt): void {
         nextLine++;
       }
 
+      let preparedMeta = meta;
+      if (def.prepare) {
+        const innerLines: string[] = [];
+        for (let ln = startLine + 1; ln < nextLine; ln++) {
+          innerLines.push(state.src.slice(state.bMarks[ln] + state.tShift[ln], state.eMarks[ln]));
+        }
+        const excerpt = extractPlainExcerpt(innerLines, 180);
+        preparedMeta = def.prepare(meta, excerpt);
+      }
+
       const oldParent = state.parentType;
       const oldLineMax = state.lineMax;
       state.parentType = "container" as StateBlock["parentType"];
       state.lineMax = nextLine;
 
-      const openToken = state.push("hoshino_container_open", "div", 1);
+      const openToken = state.push("folia_container_open", "div", 1);
       openToken.markup = openMatch[1];
       openToken.block = true;
-      openToken.meta = { def, meta };
+      openToken.meta = { def, meta: preparedMeta };
       openToken.map = [startLine, nextLine];
 
       state.md.block.tokenize(state, startLine + 1, nextLine);
 
-      const closeToken = state.push("hoshino_container_close", "div", -1);
+      const closeToken = state.push("folia_container_close", "div", -1);
       closeToken.markup = openMatch[1];
       closeToken.block = true;
-      closeToken.meta = { def, meta };
+      closeToken.meta = { def, meta: preparedMeta };
 
       state.parentType = oldParent;
       state.lineMax = oldLineMax;
@@ -279,17 +462,17 @@ export function registerComponentsPlugin(md: MarkdownIt): void {
     },
   );
 
-  md.renderer.rules.hoshino_container_open = (tokens, idx) => {
+  md.renderer.rules.folia_container_open = (tokens, idx) => {
     const { def, meta } = tokens[idx].meta as {
-      def: ComponentDefinition;
+      def: RuntimeComponentDefinition;
       meta: ComponentMeta;
     };
     return def.renderOpen(meta);
   };
 
-  md.renderer.rules.hoshino_container_close = (tokens, idx) => {
+  md.renderer.rules.folia_container_close = (tokens, idx) => {
     const { def, meta } = tokens[idx].meta as {
-      def: ComponentDefinition;
+      def: RuntimeComponentDefinition;
       meta: ComponentMeta;
     };
     return def.renderClose(meta);
