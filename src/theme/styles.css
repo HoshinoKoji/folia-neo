@@ -3769,29 +3769,20 @@ body:not([data-callout-style="left"]) .widget-timeline .callout.callout-style-pl
   background: color-mix(in srgb, var(--bg-subtle) 92%, transparent);
 }
 
-/* 2c. Math: Plain (无背景色 / 论文线框) */
+/* 2c. Math: Plain (无底色 · 无框线、零缩进，类似传统 amsthm 纯排版) */
 [data-unit-math="plain"] .math-env,
-[data-mode="dark"][data-unit-math="plain"] .math-env {
-  padding: 11px 4px 12px;
-  background: transparent;
-  border-radius: 0;
-  border-top: 1px solid color-mix(in srgb, var(--fg) 22%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--fg) 14%, transparent);
-  border-left: none;
-  border-right: none;
-  box-shadow: none;
-}
-
+[data-mode="dark"][data-unit-math="plain"] .math-env,
 [data-unit-math="plain"] .math-env-definition,
 [data-unit-math="plain"] .math-env-example,
 [data-unit-math="plain"] .math-env-problem,
 [data-unit-math="plain"] .math-env-remark,
 [data-unit-math="plain"] .math-env-proof,
 [data-unit-math="plain"] .math-env-solution {
-  border-top: none;
-  border-bottom: none;
-  border-left: 1.5px solid var(--border-strong);
-  padding: 5px 4px 5px 15px;
+  padding: 2px 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 /* --- Unit 3: Timeline (`data-unit-timeline`) --- */
@@ -3928,9 +3919,8 @@ body:not([data-callout-style="left"]) .widget-timeline .callout.callout-style-pl
 }
 
 [data-unit-container="plain"] .home-card {
-  padding: 14px 4px;
+  padding: 10px 0;
   border: none;
-  border-top: 1px solid var(--border);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
@@ -3938,14 +3928,17 @@ body:not([data-callout-style="left"]) .widget-timeline .callout.callout-style-pl
 
 [data-unit-container="plain"] .home-card:hover {
   transform: none;
-  border-top-color: var(--primary);
-  background: color-mix(in srgb, var(--bg-accent-soft) 40%, transparent);
+  background: transparent;
+}
+
+[data-unit-container="plain"] .home-card:hover .home-card-title {
+  color: var(--accent-deep);
 }
 
 [data-unit-container="plain"] .prose blockquote {
+  padding: 2px 0;
   background: transparent;
   border: none;
-  border-left: 1.5px solid var(--border-strong);
   border-radius: 0;
   color: var(--fg-muted);
 }
