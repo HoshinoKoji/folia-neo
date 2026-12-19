@@ -5,11 +5,14 @@ export type FontPreset = "serif" | "sans";
 export type TextScalePreset = "compact" | "normal" | "relaxed";
 export type MathTitlePreset = "plain" | "dot" | "paren";
 export type MathLocale = "zh" | "en" | "la";
+export type NumeralStyle = "arabic" | "roman" | "roman-lower";
 export type DateFormatPreset = "iso" | "zh" | "dot" | "en";
 
 export interface RuntimeTemplateConfig {
   /** Language for math environment labels: "zh" | "en" | "la" */
   mathLocale?: MathLocale;
+  /** Numeral style for numbered math environments: "arabic" (1) | "roman" (I) | "roman-lower" (i) */
+  mathNumeral?: NumeralStyle;
   /** Label template for math environments, e.g. "{label} {num}" or "{label} {num}." */
   mathLabel?: string;
   /** Optional custom title template, e.g. "({title})" or "— {title}". Empty defers to mathTitle preset. */

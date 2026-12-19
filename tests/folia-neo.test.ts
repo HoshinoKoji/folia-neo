@@ -326,6 +326,7 @@ describe("End-to-end site build", () => {
     mathTitle: "dot",
     templates: {
       mathLocale: "la",
+      mathNumeral: "roman",
       mathLabel: "{label} {num}.",
       qedSymbol: "Q.E.D.",
       dateFormat: "dot",
@@ -365,6 +366,8 @@ describe("End-to-end site build", () => {
     expect(html).toContain('id="template-copy-config"');
     expect(html).toContain('id="folia-default-templates"');
     expect(html).toContain('"mathLocale":"la"');
+    expect(html).toContain('"mathNumeral":"roman"');
+    expect(html).toContain('data-tpl-numeral="roman"');
     expect(html).toContain('"qedSymbol":"Q.E.D."');
   });
 });

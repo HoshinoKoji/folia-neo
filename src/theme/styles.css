@@ -2581,6 +2581,7 @@ details.mobile-toc[open] .callout-chevron::after {
   grid-column: 1 / -1;
 }
 
+.template-label,
 .template-field-label {
   font-size: 0.78rem;
   font-weight: 600;

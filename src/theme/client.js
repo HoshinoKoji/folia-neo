@@ -193,6 +193,7 @@
   // 2b. Runtime Semantic Template Engine & Template Studio
   const FALLBACK_TEMPLATES = {
     mathLocale: "zh",
+    mathNumeral: "arabic",
     mathLabel: "{label} {num}",
     mathTitle: "",
     calloutHeader: "{label} · {title}",
@@ -206,6 +207,7 @@
   const VALID_SCALES = new Set(["compact", "normal", "relaxed"]);
   const VALID_MATH_TITLES = new Set(["plain", "dot", "paren"]);
   const VALID_MATH_LOCALES = new Set(["zh", "en", "la"]);
+  const VALID_MATH_NUMERALS = new Set(["arabic", "roman", "roman-lower"]);
   const VALID_DATE_FORMATS = new Set(["iso", "zh", "dot", "en"]);
   const MAX_TPL_LEN = 48;
 
@@ -269,6 +271,7 @@
       mathTitle: "plain",
       templates: {
         mathLocale: "zh",
+        mathNumeral: "arabic",
         mathLabel: "{label} {num}",
         mathTitle: "",
         calloutHeader: "{label} · {title}",
@@ -285,6 +288,7 @@
       mathTitle: "paren",
       templates: {
         mathLocale: "la",
+        mathNumeral: "roman",
         mathLabel: "{label} {num}.",
         mathTitle: "({title})",
         calloutHeader: "{label} — {title}",
@@ -301,6 +305,7 @@
       mathTitle: "paren",
       templates: {
         mathLocale: "en",
+        mathNumeral: "arabic",
         mathLabel: "{label} {num}.",
         mathTitle: "({title})",
         calloutHeader: "{label}: {title}",
@@ -317,6 +322,7 @@
       mathTitle: "dot",
       templates: {
         mathLocale: "zh",
+        mathNumeral: "arabic",
         mathLabel: "{label} {num}",
         mathTitle: "",
         calloutHeader: "{label} · {title}",
@@ -331,6 +337,9 @@
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
     if (typeof raw.mathLocale === "string" && VALID_MATH_LOCALES.has(raw.mathLocale)) {
       out.mathLocale = raw.mathLocale;
+    }
+    if (typeof raw.mathNumeral === "string" && VALID_MATH_NUMERALS.has(raw.mathNumeral)) {
+      out.mathNumeral = raw.mathNumeral;
     }
     if (typeof raw.mathLabel === "string" && raw.mathLabel.length <= MAX_TPL_LEN) {
       out.mathLabel = raw.mathLabel;
@@ -380,6 +389,32 @@
   let currentMathTitlePreset =
     savedMathTitle && VALID_MATH_TITLES.has(savedMathTitle) ? savedMathTitle : defaultMathTitle;
   let currentTemplates = loadSavedTemplates();
+
+  const toRoman = (num) => {
+    let n = Math.floor(Number(num));
+    if (!Number.isFinite(n) || n <= 0 || n >= 4000) return String(num);
+    const table = [
+      [1000, "M"], [900, "CM"], [500, "D"], [400, "CD"],
+      [100, "C"], [90, "XC"], [50, "L"], [40, "XL"],
+      [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"],
+    ];
+    let out = "";
+    for (const [val, sym] of table) {
+      while (n >= val) {
+        out += sym;
+        n -= val;
+      }
+    }
+    return out;
+  };
+
+  const formatMathNum = (rawNum, style) => {
+    const trimmed = String(rawNum || "").trim();
+    if (!trimmed) return "";
+    if (style === "roman") return toRoman(trimmed);
+    if (style === "roman-lower") return toRoman(trimmed).toLowerCase();
+    return trimmed;
+  };
 
   const formatMathLabel = (tpl, label, num) => {
     const pattern = tpl && tpl.trim() ? tpl : "{label} {num}";
@@ -454,6 +489,7 @@
           curScale === p.scale &&
           currentMathTitlePreset === p.mathTitle &&
           currentTemplates.mathLocale === p.templates.mathLocale &&
+          currentTemplates.mathNumeral === p.templates.mathNumeral &&
           currentTemplates.mathLabel === p.templates.mathLabel &&
           currentTemplates.mathTitle === p.templates.mathTitle &&
           currentTemplates.calloutHeader === p.templates.calloutHeader &&
@@ -468,6 +504,12 @@
   const syncTemplateControls = (tpl) => {
     document.querySelectorAll("[data-tpl-locale]").forEach((el) => {
       const active = el.dataset.tplLocale === tpl.mathLocale;
+      el.classList.toggle("active", active);
+      el.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+
+    document.querySelectorAll("[data-tpl-numeral]").forEach((el) => {
+      const active = el.dataset.tplNumeral === tpl.mathNumeral;
       el.classList.toggle("active", active);
       el.setAttribute("aria-pressed", active ? "true" : "false");
     });
@@ -511,7 +553,7 @@
     document.querySelectorAll(".math-env[data-env-kind]").forEach((el) => {
       const kind = el.dataset.envKind || "";
       const locLabel = localeMap[kind] || el.dataset.envLabel || kind;
-      const envNum = el.dataset.envNum || "";
+      const envNum = formatMathNum(el.dataset.envNum || "", currentTemplates.mathNumeral);
       const labelEl = el.querySelector(
         ":scope > .math-env-head > .math-env-label, :scope > .math-env-header > .math-env-label",
       );
@@ -770,6 +812,16 @@
     });
   });
 
+  document.querySelectorAll("[data-tpl-numeral]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const numeral = btn.dataset.tplNumeral;
+      if (!numeral || !VALID_MATH_NUMERALS.has(numeral)) return;
+      currentTemplates = { ...currentTemplates, mathNumeral: numeral };
+      saveTemplates(currentTemplates);
+      applyTemplates(currentTemplates);
+    });
+  });
+
   const buildExportPayload = () => ({
     theme: root.dataset.theme || defaultTheme,
     mode: root.dataset.mode === "dark" ? "dark" : "light",
@@ -780,6 +832,7 @@
       mathTitle: currentMathTitlePreset,
       templates: {
         mathLocale: currentTemplates.mathLocale,
+        mathNumeral: currentTemplates.mathNumeral,
         mathLabel: currentTemplates.mathLabel,
         mathTitle: currentTemplates.mathTitle,
         calloutHeader: currentTemplates.calloutHeader,
@@ -802,6 +855,7 @@
       `  mathTitle: ${q(p.appearance.mathTitle)},`,
       `  templates: {`,
       `    mathLocale: ${q(t.mathLocale)},`,
+      `    mathNumeral: ${q(t.mathNumeral)},`,
       `    mathLabel: ${q(t.mathLabel)},`,
       `    mathTitle: ${q(t.mathTitle)},`,
       `    calloutHeader: ${q(t.calloutHeader)},`,
@@ -942,6 +996,14 @@
           return;
         }
         nextTpl.mathLocale = rawTpl.mathLocale;
+        recognizedCount++;
+      }
+      if (rawTpl.mathNumeral !== undefined) {
+        if (typeof rawTpl.mathNumeral !== "string" || !VALID_MATH_NUMERALS.has(rawTpl.mathNumeral)) {
+          showImportError("无效的编号数字 mathNumeral（支持 arabic / roman / roman-lower）");
+          return;
+        }
+        nextTpl.mathNumeral = rawTpl.mathNumeral;
         recognizedCount++;
       }
       if (rawTpl.dateFormat !== undefined) {

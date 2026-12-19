@@ -44,6 +44,7 @@ export const defaultSiteConfig: SiteConfig = {
     mathTitle: "plain",
     templates: {
       mathLocale: "zh",
+      mathNumeral: "arabic",
       mathLabel: "{label} {num}",
       mathTitle: "",
       calloutHeader: "{label} · {title}",
@@ -176,6 +177,9 @@ export async function loadSiteConfig(
         mathLocale:
           userCfg.appearance?.templates?.mathLocale ??
           defaultSiteConfig.appearance.templates.mathLocale,
+        mathNumeral:
+          userCfg.appearance?.templates?.mathNumeral ??
+          defaultSiteConfig.appearance.templates.mathNumeral,
         mathLabel:
           userCfg.appearance?.templates?.mathLabel ??
           defaultSiteConfig.appearance.templates.mathLabel,

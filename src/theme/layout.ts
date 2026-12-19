@@ -295,7 +295,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
             </button>
             <button class="preset-card" type="button" data-preset-id="latin-manuscript">
               <span class="preset-card-title">拉丁手稿</span>
-              <span class="preset-card-desc">parchment · Latina · Q.E.D.</span>
+              <span class="preset-card-desc">parchment · Latina · I, II · Q.E.D.</span>
             </button>
             <button class="preset-card" type="button" data-preset-id="academic-en">
               <span class="preset-card-title">英式论文</span>
@@ -317,6 +317,14 @@ export function renderPageHtml(opts: RenderPageOptions): string {
                 <button class="seg-btn" type="button" data-tpl-locale="zh">中文</button>
                 <button class="seg-btn" type="button" data-tpl-locale="en">English</button>
                 <button class="seg-btn" type="button" data-tpl-locale="la">Latina</button>
+              </div>
+            </div>
+            <div class="template-field">
+              <span class="template-label">编号数字</span>
+              <div class="appearance-seg" role="group" aria-label="编号数字">
+                <button class="seg-btn" type="button" data-tpl-numeral="arabic">1, 2, 3</button>
+                <button class="seg-btn" type="button" data-tpl-numeral="roman">I, II, III</button>
+                <button class="seg-btn" type="button" data-tpl-numeral="roman-lower">i, ii, iii</button>
               </div>
             </div>
             <div class="template-field">
