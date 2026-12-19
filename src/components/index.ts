@@ -194,7 +194,13 @@ function parseContainerHeader(raw: string): ComponentMeta | null {
       token === "open" ||
       token === "compact" ||
       token === "top" ||
-      token === "left"
+      token === "left" ||
+      token === "tinted" ||
+      token === "borderless" ||
+      token === "plain" ||
+      token === "nobg" ||
+      token === "boxed" ||
+      token === "editorial"
     ) {
       flags.add(token);
     } else if (/^\d{4}[-/.]\d{1,2}(?:[-/.]\d{1,2})?$/.test(token) && !date) {
@@ -236,6 +242,14 @@ const MATH_ENV_CONFIG: Record<string, { label: string; numbered: boolean }> = {
   solution: { label: "解答", numbered: false },
 };
 
+function resolveCardSurfaceFlag(flags: Set<string>): string | undefined {
+  if (flags.has("tinted") || flags.has("borderless")) return "tinted";
+  if (flags.has("plain") || flags.has("nobg")) return "plain";
+  if (flags.has("boxed")) return "boxed";
+  if (flags.has("editorial")) return "editorial";
+  return undefined;
+}
+
 function renderCalloutOpen(
   meta: ComponentMeta,
   label: string,
@@ -250,14 +264,16 @@ function renderCalloutOpen(
     : meta.flags.has("left")
       ? " callout-accent-left"
       : "";
+  const surfaceFlag = resolveCardSurfaceFlag(meta.flags);
+  const surfaceClass = surfaceFlag ? ` callout-style-${surfaceFlag}` : "";
   const dataAttrs =
     ` data-callout-kind="${escapeHtml(classSuffix)}"` +
     ` data-callout-label="${escapeHtml(label)}"` +
     (meta.title ? ` data-callout-title="${escapeHtml(meta.title)}"` : "");
   if (meta.flags.has("collapsed")) {
-    return `<details class="callout callout-${classSuffix}${customClass}${accentClass}"${idAttr}${dataAttrs}><summary class="callout-header"><span class="callout-badge">${escapeHtml(tagText)}</span><span class="callout-chevron" aria-hidden="true"></span></summary><div class="callout-body">\n`;
+    return `<details class="callout callout-${classSuffix}${customClass}${accentClass}${surfaceClass}"${idAttr}${dataAttrs}><summary class="callout-header"><span class="callout-badge">${escapeHtml(tagText)}</span><span class="callout-chevron" aria-hidden="true"></span></summary><div class="callout-body">\n`;
   }
-  return `<aside class="callout callout-${classSuffix}${customClass}${accentClass}"${idAttr}${dataAttrs}><div class="callout-header"><span class="callout-badge">${escapeHtml(tagText)}</span></div><div class="callout-body">\n`;
+  return `<aside class="callout callout-${classSuffix}${customClass}${accentClass}${surfaceClass}"${idAttr}${dataAttrs}><div class="callout-header"><span class="callout-badge">${escapeHtml(tagText)}</span></div><div class="callout-body">\n`;
 }
 
 function renderCalloutClose(meta: ComponentMeta): string {
@@ -366,10 +382,12 @@ export const componentRegistry: ComponentDefinition[] = [
   {
     names: ["card"],
     renderOpen(meta) {
+      const surfaceFlag = resolveCardSurfaceFlag(meta.flags);
+      const surfaceClass = surfaceFlag ? ` widget-card-style-${surfaceFlag}` : "";
       const titleHtml = meta.title
         ? `<div class="widget-card-title">${escapeHtml(meta.title)}</div>`
         : "";
-      return `<div class="widget-card">${titleHtml}<div class="widget-card-body">\n`;
+      return `<div class="widget-card${surfaceClass}">${titleHtml}<div class="widget-card-body">\n`;
     },
     renderClose() {
       return `</div></div>\n`;

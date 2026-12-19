@@ -1,12 +1,30 @@
 export type PageLayout = "doc" | "timeline" | "home";
 
 export type SurfacePreset = "editorial" | "boxed" | "paper";
+export type CalloutSurfaceStyle = "editorial" | "boxed" | "tinted" | "plain";
+export type MathSurfaceStyle = "editorial" | "boxed" | "tinted" | "plain";
+export type TimelineSurfaceStyle = "editorial" | "boxed" | "tinted";
+export type ContainerSurfaceStyle = "editorial" | "boxed" | "tinted" | "plain";
+export type WikilinkSurfaceStyle = "pill" | "underline";
 export type FontPreset = "serif" | "sans";
 export type TextScalePreset = "compact" | "normal" | "relaxed";
 export type MathTitlePreset = "plain" | "dot" | "paren";
 export type MathLocale = "zh" | "en" | "la";
 export type NumeralStyle = "arabic" | "roman" | "roman-lower";
 export type DateFormatPreset = "iso" | "zh" | "dot" | "en";
+
+export interface UnitSurfaceConfig {
+  /** Callout cards (`::: note`, `::: claude`, etc.): "editorial" | "boxed" | "tinted" | "plain" */
+  callout?: CalloutSurfaceStyle;
+  /** Math environments (theorem, definition, problem, etc.): "editorial" | "boxed" | "tinted" | "plain" */
+  mathEnv?: MathSurfaceStyle;
+  /** Timeline entries & cards: "editorial" | "boxed" | "tinted" */
+  timeline?: TimelineSurfaceStyle;
+  /** Generic cards, columns, details, home/subpage cards & blockquotes: "editorial" | "boxed" | "tinted" | "plain" */
+  container?: ContainerSurfaceStyle;
+  /** WikiLink badge presentation: "pill" | "underline" */
+  wikilink?: WikilinkSurfaceStyle;
+}
 
 export interface RuntimeTemplateConfig {
   /** Language for math environment labels: "zh" | "en" | "la" */
@@ -26,11 +44,15 @@ export interface RuntimeTemplateConfig {
 }
 
 export interface AppearanceDefaults {
-  /** Card & block presentation template: "editorial" | "boxed" | "paper" */
+  /** Card & block presentation macro preset: "editorial" | "boxed" | "paper" */
   surface?: SurfacePreset;
+  /** Per-unit presentation overrides on top of the surface preset */
+  units?: UnitSurfaceConfig;
   /** Default body font family: "serif" | "sans" */
   font?: FontPreset;
-  /** Reading density & typography scale: "compact" | "normal" | "relaxed" */
+  /** Base body font size in px (13–22, default 16.5) */
+  fontSize?: number;
+  /** Reading density & measure: "compact" | "normal" | "relaxed" */
   scale?: TextScalePreset;
   /** Math environment title formatting: "plain" | "dot" | "paren" */
   mathTitle?: MathTitlePreset;
@@ -40,7 +62,9 @@ export interface AppearanceDefaults {
 
 export interface ResolvedAppearanceConfig {
   surface: SurfacePreset;
+  units: Required<UnitSurfaceConfig>;
   font: FontPreset;
+  fontSize: number;
   scale: TextScalePreset;
   mathTitle: MathTitlePreset;
   templates: Required<RuntimeTemplateConfig>;
@@ -136,6 +160,12 @@ export interface PageFrontmatter {
   fontStyle?: "serif" | "sans";
   /** Default callout border position on this page ("left" | "top") */
   calloutStyle?: "left" | "top";
+  /** Collapse subpages under this folder/parent page by default in sidebar */
+  collapsed?: boolean;
+  /** Optional parent page slug to nest this page as a subpage */
+  parent?: string;
+  /** Control automatic subpage index cards on parent pages (default true when children exist) */
+  showChildren?: boolean;
 }
 
 export interface SectionMeta {
@@ -144,6 +174,19 @@ export interface SectionMeta {
   collapsed?: boolean;
   description?: string;
   macros?: Record<string, string>;
+}
+
+export interface BreadcrumbItem {
+  title: string;
+  url?: string;
+}
+
+export interface ChildPageSummary {
+  title: string;
+  url: string;
+  description?: string;
+  badge?: string;
+  childCount?: number;
 }
 
 export interface TocItem {
@@ -188,18 +231,23 @@ export interface BacklinkEntry {
   fromLabel?: string;
 }
 
+export interface NavItem {
+  key: string;
+  title: string;
+  slug?: string;
+  url?: string;
+  order: number;
+  badge?: string;
+  collapsed?: boolean;
+  children?: NavItem[];
+}
+
 export interface NavGroup {
   key: string;
   title: string;
   order: number;
   collapsed?: boolean;
-  items: {
-    title: string;
-    slug: string;
-    url: string;
-    order: number;
-    badge?: string;
-  }[];
+  items: NavItem[];
 }
 
 export interface PageRecord {
@@ -217,6 +265,8 @@ export interface PageRecord {
   outboundLinks: { targetId: string; fromAnchor?: string; fromLabel?: string }[];
   anchors: AnchorTarget[];
   backlinks: BacklinkEntry[];
+  breadcrumbs: BreadcrumbItem[];
+  childPages: ChildPageSummary[];
   wordCount: number;
   hasInlineNotes: boolean;
 }

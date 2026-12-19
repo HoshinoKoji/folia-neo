@@ -8,8 +8,11 @@ import { renderInlineMathPreview, renderMarkdown } from "./markdown.ts";
 import { renderPageHtml } from "./theme/layout.ts";
 import type {
   AnchorTarget,
+  BreadcrumbItem,
+  ChildPageSummary,
   LinkPreviewItem,
   NavGroup,
+  NavItem,
   PageFrontmatter,
   PageRecord,
   SearchIndexItem,
@@ -116,23 +119,77 @@ function loadSectionMeta(contentRoot: string): Map<string, SectionMeta> {
   map.set("_root", { title: "导览", order: 0 });
   if (!existsSync(contentRoot)) return map;
 
-  for (const entry of readdirSync(contentRoot)) {
-    const full = join(contentRoot, entry);
-    if (!statSync(full).isDirectory() || entry.startsWith(".")) continue;
-    const metaPath = join(full, "_section.yaml");
-    if (existsSync(metaPath)) {
-      const parsed = (yaml.load(readFileSync(metaPath, "utf8")) as Partial<SectionMeta>) ?? {};
-      map.set(entry, {
-        title: parsed.title ?? entry,
-        order: parsed.order ?? 50,
-        collapsed: parsed.collapsed,
-        description: parsed.description,
-      });
+  const walkDirs = (dir: string, prefix: string) => {
+    for (const entry of readdirSync(dir)) {
+      if (entry.startsWith(".") || entry.startsWith("_")) continue;
+      const full = join(dir, entry);
+      if (!statSync(full).isDirectory()) continue;
+      const relKey = prefix ? `${prefix}/${entry}` : entry;
+      const metaPath = join(full, "_section.yaml");
+      if (existsSync(metaPath)) {
+        const parsed = (yaml.load(readFileSync(metaPath, "utf8")) as Partial<SectionMeta>) ?? {};
+        map.set(relKey, {
+          title: parsed.title ?? entry,
+          order: parsed.order ?? 50,
+          collapsed: parsed.collapsed,
+          description: parsed.description,
+        });
+      } else {
+        map.set(relKey, { title: entry, order: 50 });
+      }
+      walkDirs(full, relKey);
+    }
+  };
+
+  walkDirs(contentRoot, "");
+  return map;
+}
+
+function sortNavItems(items: NavItem[]): void {
+  items.sort((a, b) => a.order - b.order || a.title.localeCompare(b.title, "zh-CN"));
+  for (const item of items) {
+    if (item.children && item.children.length > 0) {
+      sortNavItems(item.children);
     } else {
-      map.set(entry, { title: entry, order: 50 });
+      item.children = undefined;
     }
   }
-  return map;
+}
+
+function countDescendantPages(item: NavItem): number {
+  if (!item.children || item.children.length === 0) return 0;
+  let total = 0;
+  for (const child of item.children) {
+    if (child.slug) total += 1;
+    total += countDescendantPages(child);
+  }
+  return total;
+}
+
+function findFirstDescendantPage(item: NavItem): NavItem | undefined {
+  if (item.slug && item.url) return item;
+  if (!item.children) return undefined;
+  for (const child of item.children) {
+    const found = findFirstDescendantPage(child);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function isDescendantOf(candidate: NavItem, potentialAncestor: NavItem): boolean {
+  if (!potentialAncestor.children) return false;
+  for (const child of potentialAncestor.children) {
+    if (child === candidate || isDescendantOf(candidate, child)) return true;
+  }
+  return false;
+}
+
+function buildPageExcerpt(page: PageRecord): string {
+  return (
+    page.frontmatter.description ??
+    page.frontmatter.subtitle ??
+    `${page.plainText.slice(0, 68)}${page.plainText.length > 68 ? "…" : ""}`
+  );
 }
 
 function escapeHtml(str: string): string {
@@ -234,6 +291,8 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
       outboundLinks: [],
       anchors: pass1.anchors,
       backlinks: [],
+      breadcrumbs: [],
+      childPages: [],
       wordCount: countWords(plainText),
       hasInlineNotes: pass1.hasInlineNotes,
     });
@@ -302,40 +361,231 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
     }
   }
 
-  // Build ordered navigation groups
+  // Build ordered hierarchical navigation groups (supports nested subfolders & frontmatter `parent`)
   const navGroupMap = new Map<string, NavGroup>();
-  for (const page of pages) {
-    if (page.frontmatter.hidden) continue;
-    const meta = sectionMeta.get(page.sectionKey) ?? {
-      title: page.sectionKey,
-      order: 50,
-    };
-    if (!navGroupMap.has(page.sectionKey)) {
-      navGroupMap.set(page.sectionKey, {
-        key: page.sectionKey,
+  const folderNodesByGroup = new Map<string, Map<string, NavItem>>();
+  const navItemBySlug = new Map<string, { item: NavItem; parentList: NavItem[] }>();
+
+  const ensureGroup = (sectionKey: string): NavGroup => {
+    let group = navGroupMap.get(sectionKey);
+    if (!group) {
+      const meta = sectionMeta.get(sectionKey) ?? { title: sectionKey, order: 50 };
+      group = {
+        key: sectionKey,
         title: meta.title,
         order: meta.order,
         collapsed: meta.collapsed,
         items: [],
-      });
+      };
+      navGroupMap.set(sectionKey, group);
+      folderNodesByGroup.set(sectionKey, new Map());
     }
-    navGroupMap.get(page.sectionKey)!.items.push({
-      title: page.frontmatter.title,
-      slug: page.slug,
-      url: page.url,
-      order: page.frontmatter.order ?? 100,
-      badge: page.frontmatter.layout === "timeline" ? "日志" : undefined,
-    });
+    return group;
+  };
+
+  const ensureFolderNode = (sectionKey: string, folderSegments: string[]): NavItem => {
+    const group = ensureGroup(sectionKey);
+    const folderMap = folderNodesByGroup.get(sectionKey)!;
+    let currentList = group.items;
+    let currentKey = sectionKey;
+    let currentNode: NavItem | undefined;
+
+    for (const seg of folderSegments) {
+      currentKey = `${currentKey}/${seg}`;
+      let node = folderMap.get(currentKey);
+      if (!node) {
+        const meta = sectionMeta.get(currentKey);
+        node = {
+          key: currentKey,
+          title: meta?.title ?? seg,
+          order: meta?.order ?? 50,
+          collapsed: meta?.collapsed,
+          children: [],
+        };
+        folderMap.set(currentKey, node);
+        currentList.push(node);
+      }
+      if (!node.children) node.children = [];
+      currentList = node.children;
+      currentNode = node;
+    }
+    return currentNode!;
+  };
+
+  for (const page of pages) {
+    if (page.frontmatter.hidden) continue;
+    const group = ensureGroup(page.sectionKey);
+    const badge = page.frontmatter.layout === "timeline" ? "日志" : undefined;
+
+    if (page.sectionKey === "_root") {
+      const item: NavItem = {
+        key: page.slug,
+        title: page.frontmatter.title,
+        slug: page.slug,
+        url: page.url,
+        order: page.frontmatter.order ?? 100,
+        badge,
+        collapsed: page.frontmatter.collapsed,
+      };
+      group.items.push(item);
+      navItemBySlug.set(page.slug, { item, parentList: group.items });
+      continue;
+    }
+
+    const noExt = page.relPath.replace(/\.md$/i, "").replace(/\\/g, "/");
+    const parts = noExt.split("/");
+
+    // Top-level section index (e.g. latin/index.md) stays a direct item in the section group
+    if (parts.length === 2 && parts[1] === "index") {
+      const item: NavItem = {
+        key: page.slug,
+        title: page.frontmatter.title,
+        slug: page.slug,
+        url: page.url,
+        order: page.frontmatter.order ?? 100,
+        badge,
+        collapsed: page.frontmatter.collapsed,
+      };
+      group.items.push(item);
+      navItemBySlug.set(page.slug, { item, parentList: group.items });
+      continue;
+    }
+
+    const subParts = parts.slice(1);
+    const isSubdirIndex = subParts.length >= 2 && subParts[subParts.length - 1] === "index";
+
+    if (isSubdirIndex) {
+      const folderSegs = subParts.slice(0, -1);
+      const node = ensureFolderNode(page.sectionKey, folderSegs);
+      const folderMeta = sectionMeta.get(node.key);
+      node.title = page.frontmatter.title;
+      node.slug = page.slug;
+      node.url = page.url;
+      node.order = page.frontmatter.order ?? folderMeta?.order ?? 100;
+      node.badge = badge;
+      node.collapsed = page.frontmatter.collapsed ?? folderMeta?.collapsed;
+      const parentList =
+        folderSegs.length === 1
+          ? group.items
+          : folderNodesByGroup
+              .get(page.sectionKey)!
+              .get(`${page.sectionKey}/${folderSegs.slice(0, -1).join("/")}`)!.children!;
+      navItemBySlug.set(page.slug, { item: node, parentList });
+    } else {
+      const folderSegs = subParts.slice(0, -1);
+      const targetList =
+        folderSegs.length > 0 ? ensureFolderNode(page.sectionKey, folderSegs).children! : group.items;
+      const item: NavItem = {
+        key: page.slug,
+        title: page.frontmatter.title,
+        slug: page.slug,
+        url: page.url,
+        order: page.frontmatter.order ?? 100,
+        badge,
+        collapsed: page.frontmatter.collapsed,
+      };
+      targetList.push(item);
+      navItemBySlug.set(page.slug, { item, parentList: targetList });
+    }
+  }
+
+  // Optional frontmatter `parent` re-parenting
+  for (const page of pages) {
+    if (page.frontmatter.hidden || !page.frontmatter.parent) continue;
+    const rawParent = page.frontmatter.parent.trim().replace(/^\/+|\/+$/g, "");
+    if (!rawParent) continue;
+    const entry = navItemBySlug.get(page.slug);
+    if (!entry) continue;
+    const targetEntry =
+      navItemBySlug.get(rawParent) ??
+      (page.sectionKey !== "_root"
+        ? navItemBySlug.get(`${page.sectionKey}/${rawParent}`)
+        : undefined);
+    if (!targetEntry) continue;
+    if (targetEntry.item === entry.item || isDescendantOf(targetEntry.item, entry.item)) continue;
+
+    const idx = entry.parentList.indexOf(entry.item);
+    if (idx !== -1) entry.parentList.splice(idx, 1);
+    if (!targetEntry.item.children) targetEntry.item.children = [];
+    targetEntry.item.children.push(entry.item);
+    entry.parentList = targetEntry.item.children;
   }
 
   const navGroups = Array.from(navGroupMap.values()).sort((a, b) => a.order - b.order);
   for (const g of navGroups) {
-    g.items.sort((a, b) => a.order - b.order || a.title.localeCompare(b.title, "zh-CN"));
+    sortNavItems(g.items);
   }
 
-  const orderedDocs = navGroups
-    .flatMap((g) => g.items.map((item) => pageBySlug.get(item.slug)!))
-    .filter((p) => p && p.frontmatter.layout !== "home");
+  // Depth-first traversal to compute orderedDocs, breadcrumbs, childPages, and search section paths
+  const orderedDocs: PageRecord[] = [];
+  const pageSectionTrail = new Map<string, string>();
+
+  const populateNavMetadata = (
+    items: NavItem[],
+    trail: BreadcrumbItem[],
+    depth: number,
+  ) => {
+    for (const item of items) {
+      if (item.slug) {
+        const page = pageBySlug.get(item.slug);
+        if (page) {
+          if (page.frontmatter.layout !== "home") {
+            orderedDocs.push(page);
+          }
+          if (depth >= 1 && trail.length > 0) {
+            page.breadcrumbs = [...trail];
+          }
+          if (trail.length > 0) {
+            pageSectionTrail.set(page.slug, trail.map((b) => b.title).join(" / "));
+          }
+          if (item.children && item.children.length > 0 && page.frontmatter.showChildren !== false) {
+            const summaries: ChildPageSummary[] = [];
+            for (const child of item.children) {
+              if (child.slug && child.url) {
+                const childPage = pageBySlug.get(child.slug);
+                if (childPage) {
+                  const subCount = countDescendantPages(child);
+                  summaries.push({
+                    title: childPage.frontmatter.title,
+                    url: childPage.url,
+                    description: buildPageExcerpt(childPage),
+                    badge: child.badge,
+                    childCount: subCount > 0 ? subCount : undefined,
+                  });
+                }
+              } else {
+                const firstDesc = findFirstDescendantPage(child);
+                const subCount = countDescendantPages(child);
+                if (firstDesc?.url) {
+                  const folderMeta = sectionMeta.get(child.key);
+                  summaries.push({
+                    title: child.title,
+                    url: firstDesc.url,
+                    description: folderMeta?.description,
+                    childCount: subCount > 0 ? subCount : undefined,
+                  });
+                }
+              }
+            }
+            page.childPages = summaries;
+          }
+        }
+      }
+
+      if (item.children && item.children.length > 0) {
+        populateNavMetadata(
+          item.children,
+          [...trail, { title: item.title, url: item.url }],
+          depth + 1,
+        );
+      }
+    }
+  };
+
+  for (const g of navGroups) {
+    const initialTrail: BreadcrumbItem[] = g.key === "_root" ? [] : [{ title: g.title }];
+    populateNavMetadata(g.items, initialTrail, 0);
+  }
 
   if (opts.checkOnly) {
     return {
@@ -377,30 +627,76 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
     site.subtitle,
     site.description,
     ...navGroups.map((g) => g.title),
+    ...Array.from(sectionMeta.values()).map((m) => `${m.title} ${m.description ?? ""}`),
     ...pages.map(
       (p) =>
         `${p.frontmatter.title} ${p.frontmatter.subtitle ?? ""} ${(p.frontmatter.tags ?? []).join(" ")} ${p.plainText}`,
     ),
-    "本页目录导览搜索输入关键词匹配笔记夹注色板外观版面模板书页卡片论文衬线无紧中宽留白中点括号恢复默认配置情景预设柔雾拉丁手稿英式现代编号标签眉标证毕符日期格式复制导入应用关闭点分中文柔雾粉蓝经典藏青暖纸书卷上一篇下一篇引用了本页的记录脚注展开收起日志定理引理命题推论定义注记例证明复制已复制按月份跳转切换倒序正序共条记录章节回到顶部",
+    "本页目录导览搜索输入关键词匹配笔记夹注色板外观版面模板书页卡片论文衬线无紧中宽留白中点括号恢复默认配置情景预设柔雾拉丁手稿英式现代编号标签眉标证毕符日期格式复制导入应用关闭点分中文柔雾粉蓝经典藏青暖纸书卷上一篇下一篇引用了本页的记录脚注展开收起日志定理引理命题推论定义注记例证明复制已复制按月份跳转切换倒序正序共条记录章节回到顶部正文字号按单元拆调样式提示卡片数学环境时间线通用容器双链色条边框仅底色无底色流式顶线下划线子页面含篇目录",
   ].join("\n");
 
   const hasCustomFontsCss = opts.skipFonts
     ? false
     : buildSubsetFonts(ENGINE_ROOT, site, outDir, cacheDir, corpus);
 
-  // Build automatic home directory cards for layout: home
+  // Build automatic home directory cards for layout: home (shows top-level docs & folder indices cleanly)
+  const homeCardItems: { kicker: string; title: string; url: string; desc: string; count?: number }[] = [];
+  for (const group of navGroups) {
+    const secTitle = group.title;
+    for (const item of group.items) {
+      if (item.slug) {
+        const doc = pageBySlug.get(item.slug);
+        if (!doc || doc.frontmatter.layout === "home") continue;
+        const subCount = countDescendantPages(item);
+        homeCardItems.push({
+          kicker: secTitle,
+          title: doc.frontmatter.title,
+          url: doc.url,
+          desc: buildPageExcerpt(doc),
+          count: subCount > 0 ? subCount : undefined,
+        });
+      } else if (item.children && item.children.length > 0) {
+        if (item.collapsed) {
+          const firstDesc = findFirstDescendantPage(item);
+          const subCount = countDescendantPages(item);
+          if (firstDesc?.url) {
+            homeCardItems.push({
+              kicker: secTitle,
+              title: item.title,
+              url: firstDesc.url,
+              desc: sectionMeta.get(item.key)?.description ?? `收纳 ${subCount} 篇子页面`,
+              count: subCount > 0 ? subCount : undefined,
+            });
+          }
+        } else {
+          for (const child of item.children) {
+            if (!child.slug) continue;
+            const doc = pageBySlug.get(child.slug);
+            if (!doc || doc.frontmatter.layout === "home") continue;
+            const subCount = countDescendantPages(child);
+            homeCardItems.push({
+              kicker: `${secTitle} · ${item.title}`,
+              title: doc.frontmatter.title,
+              url: doc.url,
+              desc: buildPageExcerpt(doc),
+              count: subCount > 0 ? subCount : undefined,
+            });
+          }
+        }
+      }
+    }
+  }
+
   const homeCardsHtml = `<section class="home-grid" aria-label="笔记目录">
-    ${orderedDocs
-      .map((doc) => {
-        const secTitle = sectionMeta.get(doc.sectionKey)?.title ?? "";
-        const desc =
-          doc.frontmatter.description ??
-          doc.frontmatter.subtitle ??
-          `${doc.plainText.slice(0, 68)}${doc.plainText.length > 68 ? "…" : ""}`;
-        return `<a class="home-card" href="${escapeHtml(doc.url)}">
-          <span class="home-card-kicker">${escapeHtml(secTitle)}</span>
-          <span class="home-card-title">${escapeHtml(doc.frontmatter.title)}</span>
-          <p class="home-card-desc">${escapeHtml(desc)}</p>
+    ${homeCardItems
+      .map((card) => {
+        const countBadge = card.count
+          ? `<span class="home-card-count">${card.count} 篇</span>`
+          : "";
+        return `<a class="home-card" href="${escapeHtml(card.url)}">
+          <span class="home-card-meta"><span class="home-card-kicker">${escapeHtml(card.kicker)}</span>${countBadge}</span>
+          <span class="home-card-title">${escapeHtml(card.title)}</span>
+          <p class="home-card-desc">${escapeHtml(card.desc)}</p>
         </a>`;
       })
       .join("\n")}
@@ -436,7 +732,7 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
     title: p.frontmatter.title,
     subtitle: p.frontmatter.subtitle,
     url: p.url,
-    section: sectionMeta.get(p.sectionKey)?.title ?? "笔记",
+    section: pageSectionTrail.get(p.slug) ?? sectionMeta.get(p.sectionKey)?.title ?? "笔记",
     tags: p.frontmatter.tags ?? [],
     headings: p.toc.map((t) => ({ id: t.id, text: t.text })),
     excerpt: p.plainText.slice(0, 120),

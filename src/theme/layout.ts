@@ -1,4 +1,4 @@
-import type { CustomCalloutConfig, NavGroup, PageRecord, SiteConfig } from "../types.ts";
+import type { CustomCalloutConfig, NavGroup, NavItem, PageRecord, SiteConfig } from "../types.ts";
 
 function escapeHtml(str: string): string {
   return str
@@ -80,6 +80,45 @@ export interface RenderPageOptions {
   homeCardsHtml?: string;
 }
 
+function navItemsContainSlug(items: NavItem[], slug: string): boolean {
+  for (const item of items) {
+    if (item.slug === slug) return true;
+    if (item.children && navItemsContainSlug(item.children, slug)) return true;
+  }
+  return false;
+}
+
+function renderNavItems(items: NavItem[], activeSlug: string): string {
+  return items
+    .map((item) => {
+      const hasChildren = Boolean(item.children && item.children.length > 0);
+      const isSelfActive = item.slug === activeSlug;
+      const badge = item.badge
+        ? `<span class="nav-badge">${escapeHtml(item.badge)}</span>`
+        : "";
+
+      if (!hasChildren) {
+        if (!item.url) return "";
+        const active = isSelfActive ? " active" : "";
+        return `<li class="nav-item"><a class="nav-link${active}" href="${escapeHtml(item.url)}"><span>${escapeHtml(item.title)}</span>${badge}</a></li>`;
+      }
+
+      const childHasActive = navItemsContainSlug(item.children!, activeSlug);
+      const containsActive = isSelfActive || childHasActive;
+      const isCollapsed = Boolean(item.collapsed) && !containsActive;
+      const childrenHtml = renderNavItems(item.children!, activeSlug);
+
+      if (item.url) {
+        const active = isSelfActive ? " active" : "";
+        return `<li class="nav-item nav-branch${isCollapsed ? " is-collapsed" : ""}" data-nav-branch="${escapeHtml(item.key)}" data-has-active="${containsActive ? "true" : "false"}"><div class="nav-branch-row${isSelfActive ? " is-active" : ""}"><a class="nav-link${active}" href="${escapeHtml(item.url)}"><span>${escapeHtml(item.title)}</span>${badge}</a><button class="nav-branch-toggle" type="button" aria-expanded="${isCollapsed ? "false" : "true"}" aria-label="展开或收起子页面"><span class="nav-group-chevron" aria-hidden="true"></span></button></div><ul class="nav-sublist">${childrenHtml}</ul></li>`;
+      }
+
+      return `<li class="nav-item nav-branch${isCollapsed ? " is-collapsed" : ""}" data-nav-branch="${escapeHtml(item.key)}" data-has-active="${containsActive ? "true" : "false"}"><button class="nav-branch-folder" type="button" aria-expanded="${isCollapsed ? "false" : "true"}"><span>${escapeHtml(item.title)}</span><span class="nav-group-chevron" aria-hidden="true"></span></button><ul class="nav-sublist">${childrenHtml}</ul></li>`;
+    })
+    .filter(Boolean)
+    .join("\n");
+}
+
 export function renderPageHtml(opts: RenderPageOptions): string {
   const { page, site, navGroups, prevPage, nextPage } = opts;
   const fm = page.frontmatter;
@@ -93,21 +132,13 @@ export function renderPageHtml(opts: RenderPageOptions): string {
 
   const navHtml = navGroups
     .map((group) => {
-      const items = group.items
-        .map((item) => {
-          const active = item.slug === page.slug ? " active" : "";
-          const badge = item.badge
-            ? `<span class="nav-badge">${escapeHtml(item.badge)}</span>`
-            : "";
-          return `<li><a class="nav-link${active}" href="${escapeHtml(item.url)}"><span>${escapeHtml(item.title)}</span>${badge}</a></li>`;
-        })
-        .join("\n");
+      const items = renderNavItems(group.items, page.slug);
 
       if (group.key === "_root") {
         return `<div class="nav-group" data-nav-group="_root"><div class="nav-group-title">${escapeHtml(group.title)}</div><ul class="nav-list">${items}</ul></div>`;
       }
 
-      const containsActive = group.items.some((item) => item.slug === page.slug);
+      const containsActive = navItemsContainSlug(group.items, page.slug);
       const isCollapsed = Boolean(group.collapsed) && !containsActive;
       return `<div class="nav-group${isCollapsed ? " is-collapsed" : ""}" data-nav-group="${escapeHtml(group.key)}" data-has-active="${containsActive ? "true" : "false"}"><button class="nav-group-toggle" type="button" aria-expanded="${isCollapsed ? "false" : "true"}"><span>${escapeHtml(group.title)}</span><span class="nav-group-chevron" aria-hidden="true"></span></button><ul class="nav-list">${items}</ul></div>`;
     })
@@ -165,6 +196,17 @@ export function renderPageHtml(opts: RenderPageOptions): string {
   const metaHtml =
     metaBits.length > 0 ? `<div class="page-meta">${metaBits.join("")}</div>` : "";
 
+  const breadcrumbsHtml =
+    page.breadcrumbs.length > 0
+      ? `<nav class="breadcrumbs" aria-label="页面路径">${page.breadcrumbs
+          .map((crumb) =>
+            crumb.url
+              ? `<a class="breadcrumb-link" href="${escapeHtml(crumb.url)}">${escapeHtml(crumb.title)}</a>`
+              : `<span class="breadcrumb-label">${escapeHtml(crumb.title)}</span>`,
+          )
+          .join(`<span class="breadcrumb-sep" aria-hidden="true">›</span>`)}</nav>`
+      : "";
+
   let headerHtml: string;
   if (fm.banner) {
     const isGradient = fm.banner === "gradient";
@@ -179,6 +221,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
     headerHtml = `<header class="page-banner${styleClass}${imageClass}">
       ${imgHtml}
       <div class="banner-content">
+        ${breadcrumbsHtml}
         <h1 class="banner-title">${escapeHtml(fm.title)}</h1>
         ${fm.subtitle ? `<p class="banner-subtitle">${escapeHtml(fm.subtitle)}</p>` : ""}
         ${metaHtml}
@@ -187,11 +230,37 @@ export function renderPageHtml(opts: RenderPageOptions): string {
     </header>`;
   } else {
     headerHtml = `<header class="page-header">
+      ${breadcrumbsHtml}
       <h1 class="page-title">${escapeHtml(fm.title)}</h1>
       ${fm.subtitle ? `<p class="page-subtitle">${escapeHtml(fm.subtitle)}</p>` : ""}
       ${metaHtml}
     </header>`;
   }
+
+  const subpagesHtml =
+    !isHome && page.childPages.length > 0
+      ? `<section class="subpages-panel" aria-label="子页面目录">
+          <div class="subpages-head">
+            <span class="subpages-title">子页面目录</span>
+            <span class="subpages-count">共 ${page.childPages.length} 篇</span>
+          </div>
+          <div class="subpages-grid">
+            ${page.childPages
+              .map((child) => {
+                const extra = child.childCount
+                  ? `<span class="home-card-count">${child.childCount} 篇子页</span>`
+                  : child.badge
+                    ? `<span class="nav-badge">${escapeHtml(child.badge)}</span>`
+                    : "";
+                return `<a class="home-card subpage-card" href="${escapeHtml(child.url)}">
+                  <span class="subpage-card-head"><span class="home-card-title">${escapeHtml(child.title)}</span>${extra}</span>
+                  ${child.description ? `<p class="home-card-desc">${escapeHtml(child.description)}</p>` : ""}
+                </a>`;
+              })
+              .join("\n")}
+          </div>
+        </section>`
+      : "";
 
   const backlinksHtml =
     page.backlinks.length > 0
@@ -237,6 +306,52 @@ export function renderPageHtml(opts: RenderPageOptions): string {
 
   const appDefaults = site.appearance;
   const initialFont = fm.fontStyle ?? appDefaults.font;
+  const initialFontSize = appDefaults.fontSize;
+  const initialUnits = appDefaults.units;
+
+  const renderUnitControlsHtml = (compact: boolean): string => `
+    <div class="unit-control-row">
+      <span class="unit-control-label">提示卡片</span>
+      <div class="appearance-seg" role="group" aria-label="提示卡片样式">
+        <button class="seg-btn" type="button" data-unit-callout-option="editorial">色条</button>
+        <button class="seg-btn" type="button" data-unit-callout-option="boxed">边框</button>
+        <button class="seg-btn" type="button" data-unit-callout-option="tinted">${compact ? "仅底色" : "无框仅底"}</button>
+        <button class="seg-btn" type="button" data-unit-callout-option="plain">${compact ? "无底色" : "无背景色"}</button>
+      </div>
+    </div>
+    <div class="unit-control-row">
+      <span class="unit-control-label">数学环境</span>
+      <div class="appearance-seg" role="group" aria-label="数学环境样式">
+        <button class="seg-btn" type="button" data-unit-math-option="editorial">书页</button>
+        <button class="seg-btn" type="button" data-unit-math-option="boxed">边框</button>
+        <button class="seg-btn" type="button" data-unit-math-option="tinted">${compact ? "仅底色" : "无框仅底"}</button>
+        <button class="seg-btn" type="button" data-unit-math-option="plain">${compact ? "无底色" : "无背景色"}</button>
+      </div>
+    </div>
+    <div class="unit-control-row">
+      <span class="unit-control-label">时间线</span>
+      <div class="appearance-seg" role="group" aria-label="时间线样式">
+        <button class="seg-btn" type="button" data-unit-timeline-option="editorial">流式</button>
+        <button class="seg-btn" type="button" data-unit-timeline-option="boxed">卡片</button>
+        <button class="seg-btn" type="button" data-unit-timeline-option="tinted">仅底色</button>
+      </div>
+    </div>
+    <div class="unit-control-row">
+      <span class="unit-control-label">通用容器</span>
+      <div class="appearance-seg" role="group" aria-label="通用容器与卡片样式">
+        <button class="seg-btn" type="button" data-unit-container-option="editorial">顶线</button>
+        <button class="seg-btn" type="button" data-unit-container-option="boxed">边框</button>
+        <button class="seg-btn" type="button" data-unit-container-option="tinted">${compact ? "仅底色" : "无框仅底"}</button>
+        <button class="seg-btn" type="button" data-unit-container-option="plain">${compact ? "无底色" : "无背景色"}</button>
+      </div>
+    </div>
+    <div class="unit-control-row">
+      <span class="unit-control-label">双链样式</span>
+      <div class="appearance-seg" role="group" aria-label="双链样式">
+        <button class="seg-btn" type="button" data-unit-wikilink-option="pill">柔底标签</button>
+        <button class="seg-btn" type="button" data-unit-wikilink-option="underline">下划线</button>
+      </div>
+    </div>`;
 
   const appearancePanelHtml = `<div class="theme-menu appearance-panel" id="theme-menu" role="dialog" aria-label="外观与排版模板">
           <div class="appearance-section">
@@ -250,9 +365,13 @@ export function renderPageHtml(opts: RenderPageOptions): string {
               <button class="seg-btn" type="button" data-surface-option="boxed">卡片</button>
               <button class="seg-btn" type="button" data-surface-option="paper">论文</button>
             </div>
+            <details class="appearance-subfold">
+              <summary class="appearance-subfold-summary"><span>按单元拆调样式</span><span class="appearance-subfold-chevron" aria-hidden="true"></span></summary>
+              <div class="appearance-units-list">${renderUnitControlsHtml(true)}</div>
+            </details>
           </div>
           <div class="appearance-section">
-            <div class="appearance-label">字体与字号</div>
+            <div class="appearance-label">字体与排版</div>
             <div class="appearance-row">
               <div class="appearance-seg" role="group" aria-label="正文字体">
                 <button class="seg-btn" type="button" data-font-option="serif">衬线</button>
@@ -263,6 +382,12 @@ export function renderPageHtml(opts: RenderPageOptions): string {
                 <button class="seg-btn" type="button" data-scale-option="normal">中</button>
                 <button class="seg-btn" type="button" data-scale-option="relaxed">宽</button>
               </div>
+            </div>
+            <div class="fontsize-control" role="group" aria-label="正文字号">
+              <button class="fontsize-step" type="button" data-fontsize-step="-0.5" title="减小字号" aria-label="减小字号">A−</button>
+              <input class="fontsize-slider" type="range" min="13" max="22" step="0.5" value="${initialFontSize}" data-fontsize-slider aria-label="正文字号滑块" />
+              <button class="fontsize-step" type="button" data-fontsize-step="0.5" title="增大字号" aria-label="增大字号">A+</button>
+              <span class="fontsize-value" data-fontsize-value>${initialFontSize}px</span>
             </div>
           </div>
           <div class="appearance-section">
@@ -305,6 +430,22 @@ export function renderPageHtml(opts: RenderPageOptions): string {
               <span class="preset-card-title">现代卡片</span>
               <span class="preset-card-desc">pastel · 卡片 · 无衬线 · ■</span>
             </button>
+          </div>
+        </section>
+
+        <section class="template-section">
+          <div class="template-section-title">单元版面与字号微调</div>
+          <div class="template-units-grid">
+            ${renderUnitControlsHtml(false)}
+            <div class="unit-control-row">
+              <span class="unit-control-label">正文字号</span>
+              <div class="fontsize-control" role="group" aria-label="正文字号">
+                <button class="fontsize-step" type="button" data-fontsize-step="-0.5" aria-label="减小字号">A−</button>
+                <input class="fontsize-slider" type="range" min="13" max="22" step="0.5" value="${initialFontSize}" data-fontsize-slider aria-label="正文字号滑块" />
+                <button class="fontsize-step" type="button" data-fontsize-step="0.5" aria-label="增大字号">A+</button>
+                <span class="fontsize-value" data-fontsize-value>${initialFontSize}px</span>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -401,7 +542,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
   const safeDefaultTemplatesJson = JSON.stringify(appDefaults.templates).replace(/</g, "\\u003c");
   const defaultTemplatesScript = `<script id="folia-default-templates" type="application/json">${safeDefaultTemplatesJson}</script>`;
 
-  const antiFoucScript = `<script>(()=>{try{var d=document.documentElement,m=localStorage.getItem("folia-mode")||localStorage.getItem("hoshino-mode");d.dataset.mode=m==="dark"||m==="light"?m:(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");d.dataset.theme=d.dataset.pageTheme||localStorage.getItem("folia-theme")||localStorage.getItem("hoshino-theme")||d.dataset.defaultTheme||"pastel";d.dataset.surface=localStorage.getItem("folia-surface")||d.dataset.defaultSurface||"editorial";d.dataset.font=d.dataset.pageFont||localStorage.getItem("folia-font")||d.dataset.defaultFont||"serif";d.dataset.scale=localStorage.getItem("folia-scale")||d.dataset.defaultScale||"normal";d.dataset.mathTitle=localStorage.getItem("folia-math-title")||d.dataset.defaultMathTitle||"plain";if(localStorage.getItem("folia-sidebar")==="collapsed")d.dataset.sidebar="collapsed";var rt=localStorage.getItem("folia-templates");if(rt){var tp=JSON.parse(rt);if(tp&&typeof tp.mathTitle==="string"&&tp.mathTitle.trim())d.dataset.mathTitle="custom";}}catch{}})();</script>`;
+  const antiFoucScript = `<script>(()=>{try{var d=document.documentElement,m=localStorage.getItem("folia-mode")||localStorage.getItem("hoshino-mode");d.dataset.mode=m==="dark"||m==="light"?m:(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");d.dataset.theme=d.dataset.pageTheme||localStorage.getItem("folia-theme")||localStorage.getItem("hoshino-theme")||d.dataset.defaultTheme||"pastel";var pm={editorial:{callout:"editorial",mathEnv:"editorial",timeline:"editorial",container:"editorial",wikilink:"pill"},boxed:{callout:"boxed",mathEnv:"boxed",timeline:"boxed",container:"boxed",wikilink:"pill"},paper:{callout:"plain",mathEnv:"plain",timeline:"editorial",container:"plain",wikilink:"underline"}};var ss=localStorage.getItem("folia-surface");var su=localStorage.getItem("folia-units");var defU={callout:d.dataset.defaultUnitCallout||"editorial",mathEnv:d.dataset.defaultUnitMath||"editorial",timeline:d.dataset.defaultUnitTimeline||"editorial",container:d.dataset.defaultUnitContainer||"editorial",wikilink:d.dataset.defaultUnitWikilink||"pill"};var u=ss&&pm[ss]?Object.assign({},pm[ss]):Object.assign({},defU);if(su){var pu=JSON.parse(su);if(pu&&typeof pu==="object")Object.assign(u,pu);}d.dataset.surface=ss||d.dataset.defaultSurface||"editorial";d.dataset.unitCallout=u.callout;d.dataset.unitMath=u.mathEnv;d.dataset.unitTimeline=u.timeline;d.dataset.unitContainer=u.container;d.dataset.unitWikilink=u.wikilink;d.dataset.font=d.dataset.pageFont||localStorage.getItem("folia-font")||d.dataset.defaultFont||"serif";var fs=Number(localStorage.getItem("folia-font-size")||d.dataset.defaultFontSize||16.5);if(Number.isFinite(fs)&&fs>=13&&fs<=22){fs=Math.round(fs*2)/2;d.dataset.fontSize=String(fs);d.style.setProperty("--font-size",fs+"px");}d.dataset.scale=localStorage.getItem("folia-scale")||d.dataset.defaultScale||"normal";d.dataset.mathTitle=localStorage.getItem("folia-math-title")||d.dataset.defaultMathTitle||"plain";if(localStorage.getItem("folia-sidebar")==="collapsed")d.dataset.sidebar="collapsed";var rt=localStorage.getItem("folia-templates");if(rt){var tp=JSON.parse(rt);if(tp&&typeof tp.mathTitle==="string"&&tp.mathTitle.trim())d.dataset.mathTitle="custom";}}catch{}})();</script>`;
 
   const customCalloutsStyle = buildCustomCalloutsStyle(site.callouts);
 
@@ -410,7 +551,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
     : "";
 
   return `<!DOCTYPE html>
-<html lang="${escapeHtml(site.lang)}" data-theme="${escapeHtml(fm.theme ?? site.defaultTheme)}" data-default-theme="${escapeHtml(site.defaultTheme)}" data-page-theme="${escapeHtml(fm.theme ?? "")}" data-surface="${escapeHtml(appDefaults.surface)}" data-default-surface="${escapeHtml(appDefaults.surface)}" data-font="${escapeHtml(initialFont)}" data-default-font="${escapeHtml(appDefaults.font)}" data-page-font="${escapeHtml(fm.fontStyle ?? "")}" data-scale="${escapeHtml(appDefaults.scale)}" data-default-scale="${escapeHtml(appDefaults.scale)}" data-math-title="${escapeHtml(appDefaults.mathTitle)}" data-default-math-title="${escapeHtml(appDefaults.mathTitle)}" data-base-path="${escapeHtml(base)}">
+<html lang="${escapeHtml(site.lang)}" style="--font-size:${initialFontSize}px" data-theme="${escapeHtml(fm.theme ?? site.defaultTheme)}" data-default-theme="${escapeHtml(site.defaultTheme)}" data-page-theme="${escapeHtml(fm.theme ?? "")}" data-surface="${escapeHtml(appDefaults.surface)}" data-default-surface="${escapeHtml(appDefaults.surface)}" data-unit-callout="${escapeHtml(initialUnits.callout)}" data-default-unit-callout="${escapeHtml(initialUnits.callout)}" data-unit-math="${escapeHtml(initialUnits.mathEnv)}" data-default-unit-math="${escapeHtml(initialUnits.mathEnv)}" data-unit-timeline="${escapeHtml(initialUnits.timeline)}" data-default-unit-timeline="${escapeHtml(initialUnits.timeline)}" data-unit-container="${escapeHtml(initialUnits.container)}" data-default-unit-container="${escapeHtml(initialUnits.container)}" data-unit-wikilink="${escapeHtml(initialUnits.wikilink)}" data-default-unit-wikilink="${escapeHtml(initialUnits.wikilink)}" data-font="${escapeHtml(initialFont)}" data-default-font="${escapeHtml(appDefaults.font)}" data-page-font="${escapeHtml(fm.fontStyle ?? "")}" data-font-size="${initialFontSize}" data-default-font-size="${initialFontSize}" data-scale="${escapeHtml(appDefaults.scale)}" data-default-scale="${escapeHtml(appDefaults.scale)}" data-math-title="${escapeHtml(appDefaults.mathTitle)}" data-default-math-title="${escapeHtml(appDefaults.mathTitle)}" data-base-path="${escapeHtml(base)}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -463,6 +604,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
           ${page.html}
           ${opts.homeCardsHtml ?? ""}
         </div>
+        ${subpagesHtml}
         ${backlinksHtml}
         ${pagerHtml}
       </div>

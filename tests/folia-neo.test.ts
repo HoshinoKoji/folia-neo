@@ -352,12 +352,19 @@ describe("End-to-end site build", () => {
     const html = readFileSync(join(res.outDir, "index.html"), "utf8");
     expect(html).toContain('data-surface="paper"');
     expect(html).toContain('data-default-surface="paper"');
+    expect(html).toContain('data-unit-callout="plain"');
+    expect(html).toContain('data-unit-math="plain"');
+    expect(html).toContain('data-unit-wikilink="underline"');
     expect(html).toContain('data-font="sans"');
+    expect(html).toContain('data-font-size="16.5"');
     expect(html).toContain('data-scale="relaxed"');
     expect(html).toContain('data-math-title="dot"');
     expect(html).toContain('data-surface-option="editorial"');
     expect(html).toContain('data-surface-option="boxed"');
     expect(html).toContain('data-surface-option="paper"');
+    expect(html).toContain('data-unit-callout-option="tinted"');
+    expect(html).toContain('data-unit-callout-option="plain"');
+    expect(html).toContain('data-fontsize-slider');
     expect(html).toContain('data-math-title-option="plain"');
     expect(html).toContain('id="appearance-reset"');
     expect(html).toContain('id="template-studio-open"');
@@ -369,6 +376,185 @@ describe("End-to-end site build", () => {
     expect(html).toContain('"mathNumeral":"roman"');
     expect(html).toContain('data-tpl-numeral="roman"');
     expect(html).toContain('"qedSymbol":"Q.E.D."');
+  });
+
+  test("supports configurable fontSize, modular unit overrides, per-card tinted/plain flags, and desktop layout polish", async () => {
+    const siteRoot = makeTempDir("folia-units-");
+    mkdirSync(join(siteRoot, "content"), { recursive: true });
+
+    writeFileSync(
+      join(siteRoot, "site.config.ts"),
+      `export default {
+  title: "Modular Notes",
+  appearance: {
+    surface: "editorial",
+    fontSize: 18,
+    units: {
+      callout: "tinted",
+      mathEnv: "plain",
+      timeline: "tinted",
+      container: "plain",
+      wikilink: "underline",
+    },
+  },
+};\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(siteRoot, "content/index.md"),
+      [
+        "---",
+        "title: 卡片与字号测试",
+        "---",
+        "",
+        "::: note tinted [仅背景色]",
+        "无框线仅背景色卡片。",
+        ":::",
+        "",
+        "::: note nobg [无背景色]",
+        "无背景色透明卡片。",
+        ":::",
+        "",
+        "::: card borderless [无框通用卡片]",
+        "通用卡片也支持无框柔底。",
+        ":::",
+        "",
+        "::: card plain [无底通用卡片]",
+        "通用卡片也支持无背景色。",
+        ":::",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const res = await buildSite({
+      rootDir: siteRoot,
+      basePath: "/",
+      bustConfigCache: true,
+      skipFonts: true,
+    });
+    expect(res.warnings).toHaveLength(0);
+
+    const html = readFileSync(join(res.outDir, "index.html"), "utf8");
+    expect(html).toContain('style="--font-size:18px"');
+    expect(html).toContain('data-font-size="18"');
+    expect(html).toContain('data-default-font-size="18"');
+    expect(html).toContain('data-unit-callout="tinted"');
+    expect(html).toContain('data-unit-math="plain"');
+    expect(html).toContain('data-unit-timeline="tinted"');
+    expect(html).toContain('data-unit-container="plain"');
+    expect(html).toContain('data-unit-wikilink="underline"');
+    expect(html).toContain("callout-style-tinted");
+    expect(html).toContain("callout-style-plain");
+    expect(html).toContain("widget-card-style-tinted");
+    expect(html).toContain("widget-card-style-plain");
+
+    const css = readFileSync(join(res.outDir, "assets/styles.css"), "utf8");
+    // Desktop TOC outer divider removed
+    const tocBlock = css.match(/\.toc-col\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(tocBlock).not.toContain("border-left");
+    // Collapsed sidebar widens article measure
+    expect(css).toContain('[data-sidebar="collapsed"] {\n    --article-max-w: min(980px, 94%);');
+    // Modular unit selectors present
+    expect(css).toContain('[data-unit-callout="tinted"]');
+    expect(css).toContain('[data-unit-callout="plain"]');
+    expect(css).toContain('[data-unit-math="tinted"]');
+    expect(css).toContain('[data-unit-timeline="tinted"]');
+    expect(css).toContain('[data-unit-container="tinted"]');
+  });
+
+  test("builds recursive subpages, collapsible sidebar branches, breadcrumbs, and parent subpage cards", async () => {
+    const siteRoot = makeTempDir("folia-subpages-");
+    mkdirSync(join(siteRoot, "content/math/archive/deep"), { recursive: true });
+
+    writeFileSync(
+      join(siteRoot, "content/index.md"),
+      `---\ntitle: 首页\nlayout: home\n---\n欢迎。\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(siteRoot, "content/math/_section.yaml"),
+      `title: 数学笔记\norder: 10\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(siteRoot, "content/math/fragments.md"),
+      `---\ntitle: 碎片随想\norder: 10\n---\n## 记录\n碎片内容。\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(siteRoot, "content/math/sibling-child.md"),
+      `---\ntitle: 附注子页\norder: 20\nparent: fragments\n---\n通过 parent 挂接的子页。\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(siteRoot, "content/math/archive/index.md"),
+      `---\ntitle: 旧稿归档\norder: 90\ncollapsed: true\ndescription: 历史迁移讲义\n---\n归档说明。\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(siteRoot, "content/math/archive/old-note.md"),
+      `---\ntitle: 实数分析旧稿\norder: 10\n---\n## 实数\n旧稿内容。\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(siteRoot, "content/math/archive/deep/_section.yaml"),
+      `title: 专题习题\norder: 20\ncollapsed: true\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(siteRoot, "content/math/archive/deep/leaf.md"),
+      `---\ntitle: 测度论习题\norder: 10\n---\n## 习题\n更深一层子页。\n`,
+      "utf8",
+    );
+
+    const res = await buildSite({
+      rootDir: siteRoot,
+      basePath: "/",
+      bustConfigCache: true,
+      skipFonts: true,
+    });
+    expect(res.warnings).toHaveLength(0);
+
+    // Home page shows 1 tidy card for 旧稿归档 with descendant count instead of dumping archived children
+    const homeHtml = readFileSync(join(res.outDir, "index.html"), "utf8");
+    expect(homeHtml).toContain("旧稿归档");
+    expect(homeHtml).toContain("2 篇");
+    expect(homeHtml).toContain('data-nav-branch="math/archive"');
+
+    // Fragments page has collapsed archive branch and renders subpages-panel for its frontmatter child
+    const fragmentsHtml = readFileSync(join(res.outDir, "math/fragments/index.html"), "utf8");
+    expect(fragmentsHtml).toContain('class="nav-item nav-branch is-collapsed" data-nav-branch="math/archive"');
+    expect(fragmentsHtml).toContain('class="subpages-panel"');
+    expect(fragmentsHtml).toContain("附注子页");
+
+    // Archive index page renders subpages directory and stays expanded when active
+    const archiveHtml = readFileSync(join(res.outDir, "math/archive/index.html"), "utf8");
+    expect(archiveHtml).toContain('class="nav-item nav-branch" data-nav-branch="math/archive" data-has-active="true"');
+    expect(archiveHtml).toContain('class="subpages-panel"');
+    expect(archiveHtml).toContain("实数分析旧稿");
+    expect(archiveHtml).toContain("专题习题");
+
+    // Child page renders breadcrumbs and expands ancestor branch
+    const childHtml = readFileSync(join(res.outDir, "math/archive/old-note/index.html"), "utf8");
+    expect(childHtml).toContain('class="breadcrumbs"');
+    expect(childHtml).toContain("数学笔记");
+    expect(childHtml).toContain('href="/math/archive/"');
+    expect(childHtml).toContain('class="nav-item nav-branch" data-nav-branch="math/archive" data-has-active="true"');
+
+    // Deep nested leaf page renders 3-level breadcrumbs and expands both ancestor branches
+    const deepHtml = readFileSync(join(res.outDir, "math/archive/deep/leaf/index.html"), "utf8");
+    expect(deepHtml).toContain("数学笔记");
+    expect(deepHtml).toContain("旧稿归档");
+    expect(deepHtml).toContain("专题习题");
+    expect(deepHtml).toContain('data-nav-branch="math/archive" data-has-active="true"');
+    expect(deepHtml).toContain('data-nav-branch="math/archive/deep" data-has-active="true"');
+
+    // Search index includes full breadcrumb section trail
+    const searchIndex = JSON.parse(
+      readFileSync(join(res.outDir, "search-index.json"), "utf8"),
+    ) as { title: string; section: string }[];
+    const oldNoteIdx = searchIndex.find((x) => x.title === "实数分析旧稿");
+    expect(oldNoteIdx?.section).toBe("数学笔记 / 旧稿归档");
   });
 });
 

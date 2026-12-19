@@ -1,7 +1,86 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { SiteConfig, UserSiteConfig } from "./types.ts";
+import type {
+  CalloutSurfaceStyle,
+  ContainerSurfaceStyle,
+  MathSurfaceStyle,
+  SiteConfig,
+  SurfacePreset,
+  TimelineSurfaceStyle,
+  UnitSurfaceConfig,
+  UserSiteConfig,
+  WikilinkSurfaceStyle,
+} from "./types.ts";
+
+export const MIN_FONT_SIZE = 13;
+export const MAX_FONT_SIZE = 22;
+export const DEFAULT_FONT_SIZE = 16.5;
+
+export const SURFACE_PRESET_UNITS: Record<SurfacePreset, Required<UnitSurfaceConfig>> = {
+  editorial: {
+    callout: "editorial",
+    mathEnv: "editorial",
+    timeline: "editorial",
+    container: "editorial",
+    wikilink: "pill",
+  },
+  boxed: {
+    callout: "boxed",
+    mathEnv: "boxed",
+    timeline: "boxed",
+    container: "boxed",
+    wikilink: "pill",
+  },
+  paper: {
+    callout: "plain",
+    mathEnv: "plain",
+    timeline: "editorial",
+    container: "plain",
+    wikilink: "underline",
+  },
+};
+
+const VALID_CALLOUT_STYLES = new Set<CalloutSurfaceStyle>(["editorial", "boxed", "tinted", "plain"]);
+const VALID_MATH_STYLES = new Set<MathSurfaceStyle>(["editorial", "boxed", "tinted", "plain"]);
+const VALID_TIMELINE_STYLES = new Set<TimelineSurfaceStyle>(["editorial", "boxed", "tinted"]);
+const VALID_CONTAINER_STYLES = new Set<ContainerSurfaceStyle>(["editorial", "boxed", "tinted", "plain"]);
+const VALID_WIKILINK_STYLES = new Set<WikilinkSurfaceStyle>(["pill", "underline"]);
+
+export function normalizeFontSize(raw?: number): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return DEFAULT_FONT_SIZE;
+  const clamped = Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, raw));
+  return Math.round(clamped * 2) / 2;
+}
+
+export function resolveUnitSurfaces(
+  surface: SurfacePreset,
+  overrides?: UnitSurfaceConfig,
+): Required<UnitSurfaceConfig> {
+  const base = SURFACE_PRESET_UNITS[surface] ?? SURFACE_PRESET_UNITS.editorial;
+  return {
+    callout:
+      overrides?.callout && VALID_CALLOUT_STYLES.has(overrides.callout)
+        ? overrides.callout
+        : base.callout,
+    mathEnv:
+      overrides?.mathEnv && VALID_MATH_STYLES.has(overrides.mathEnv)
+        ? overrides.mathEnv
+        : base.mathEnv,
+    timeline:
+      overrides?.timeline && VALID_TIMELINE_STYLES.has(overrides.timeline)
+        ? overrides.timeline
+        : base.timeline,
+    container:
+      overrides?.container && VALID_CONTAINER_STYLES.has(overrides.container)
+        ? overrides.container
+        : base.container,
+    wikilink:
+      overrides?.wikilink && VALID_WIKILINK_STYLES.has(overrides.wikilink)
+        ? overrides.wikilink
+        : base.wikilink,
+  };
+}
 
 export const defaultMacros: Record<string, string> = {
   "\\R": "\\mathbb{R}",
@@ -39,7 +118,9 @@ export const defaultSiteConfig: SiteConfig = {
   ],
   appearance: {
     surface: "editorial",
+    units: { ...SURFACE_PRESET_UNITS.editorial },
     font: "serif",
+    fontSize: DEFAULT_FONT_SIZE,
     scale: "normal",
     mathTitle: "plain",
     templates: {
@@ -163,14 +244,23 @@ export async function loadSiteConfig(
     }
   }
 
+  const resolvedSurface: SurfacePreset =
+    userCfg.appearance?.surface === "boxed" ||
+    userCfg.appearance?.surface === "paper" ||
+    userCfg.appearance?.surface === "editorial"
+      ? userCfg.appearance.surface
+      : defaultSiteConfig.appearance.surface;
+
   return {
     ...defaultSiteConfig,
     ...userCfg,
     basePath: normalizeBasePath(envBase),
     themes: userCfg.themes ?? defaultSiteConfig.themes,
     appearance: {
-      surface: userCfg.appearance?.surface ?? defaultSiteConfig.appearance.surface,
+      surface: resolvedSurface,
+      units: resolveUnitSurfaces(resolvedSurface, userCfg.appearance?.units),
       font: userCfg.appearance?.font ?? defaultSiteConfig.appearance.font,
+      fontSize: normalizeFontSize(userCfg.appearance?.fontSize),
       scale: userCfg.appearance?.scale ?? defaultSiteConfig.appearance.scale,
       mathTitle: userCfg.appearance?.mathTitle ?? defaultSiteConfig.appearance.mathTitle,
       templates: {

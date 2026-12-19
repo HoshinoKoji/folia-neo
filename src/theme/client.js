@@ -6,6 +6,14 @@
   const defaultSurface = root.dataset.defaultSurface || "editorial";
   const pageFont = root.dataset.pageFont || "";
   const defaultFont = root.dataset.defaultFont || "serif";
+  const MIN_FONT_SIZE = 13;
+  const MAX_FONT_SIZE = 22;
+  const clampFontSize = (v) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 16.5;
+    return Math.round(Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, n)) * 2) / 2;
+  };
+  const defaultFontSize = clampFontSize(root.dataset.defaultFontSize || 16.5);
   const defaultScale = root.dataset.defaultScale || "normal";
   const defaultMathTitle = root.dataset.defaultMathTitle || "plain";
   const basePath = root.dataset.basePath || "/";
@@ -152,13 +160,143 @@
     });
   };
 
-  const applySurface = (surfaceId) => {
-    root.dataset.surface = surfaceId;
+  const SURFACE_PRESET_UNITS = {
+    editorial: {
+      callout: "editorial",
+      mathEnv: "editorial",
+      timeline: "editorial",
+      container: "editorial",
+      wikilink: "pill",
+    },
+    boxed: {
+      callout: "boxed",
+      mathEnv: "boxed",
+      timeline: "boxed",
+      container: "boxed",
+      wikilink: "pill",
+    },
+    paper: {
+      callout: "plain",
+      mathEnv: "plain",
+      timeline: "editorial",
+      container: "plain",
+      wikilink: "underline",
+    },
+  };
+
+  const VALID_CALLOUT_UNITS = new Set(["editorial", "boxed", "tinted", "plain"]);
+  const VALID_MATH_UNITS = new Set(["editorial", "boxed", "tinted", "plain"]);
+  const VALID_TIMELINE_UNITS = new Set(["editorial", "boxed", "tinted"]);
+  const VALID_CONTAINER_UNITS = new Set(["editorial", "boxed", "tinted", "plain"]);
+  const VALID_WIKILINK_UNITS = new Set(["pill", "underline"]);
+
+  const sanitizeUnits = (raw, base) => {
+    const out = { ...base };
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    if (typeof raw.callout === "string" && VALID_CALLOUT_UNITS.has(raw.callout)) {
+      out.callout = raw.callout;
+    }
+    if (typeof raw.mathEnv === "string" && VALID_MATH_UNITS.has(raw.mathEnv)) {
+      out.mathEnv = raw.mathEnv;
+    }
+    if (typeof raw.timeline === "string" && VALID_TIMELINE_UNITS.has(raw.timeline)) {
+      out.timeline = raw.timeline;
+    }
+    if (typeof raw.container === "string" && VALID_CONTAINER_UNITS.has(raw.container)) {
+      out.container = raw.container;
+    }
+    if (typeof raw.wikilink === "string" && VALID_WIKILINK_UNITS.has(raw.wikilink)) {
+      out.wikilink = raw.wikilink;
+    }
+    return out;
+  };
+
+  const defaultUnits = sanitizeUnits(
+    {
+      callout: root.dataset.defaultUnitCallout,
+      mathEnv: root.dataset.defaultUnitMath,
+      timeline: root.dataset.defaultUnitTimeline,
+      container: root.dataset.defaultUnitContainer,
+      wikilink: root.dataset.defaultUnitWikilink,
+    },
+    SURFACE_PRESET_UNITS[defaultSurface] || SURFACE_PRESET_UNITS.editorial,
+  );
+
+  const detectMatchingSurface = (units) => {
+    for (const [presetName, presetUnits] of Object.entries(SURFACE_PRESET_UNITS)) {
+      if (
+        units.callout === presetUnits.callout &&
+        units.mathEnv === presetUnits.mathEnv &&
+        units.timeline === presetUnits.timeline &&
+        units.container === presetUnits.container &&
+        units.wikilink === presetUnits.wikilink
+      ) {
+        return presetName;
+      }
+    }
+    return "custom";
+  };
+
+  const loadSavedUnits = () => {
+    const savedSurface = readPref("folia-surface");
+    const base =
+      savedSurface && SURFACE_PRESET_UNITS[savedSurface]
+        ? { ...SURFACE_PRESET_UNITS[savedSurface] }
+        : { ...defaultUnits };
+    const rawUnits = readPref("folia-units");
+    if (!rawUnits) return base;
+    try {
+      return sanitizeUnits(JSON.parse(rawUnits), base);
+    } catch {
+      return base;
+    }
+  };
+
+  let currentUnits = loadSavedUnits();
+  let currentFontSize = (() => {
+    const raw = readPref("folia-font-size");
+    if (raw === null) return defaultFontSize;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= MIN_FONT_SIZE && n <= MAX_FONT_SIZE
+      ? clampFontSize(n)
+      : defaultFontSize;
+  })();
+
+  const applyUnits = (units) => {
+    currentUnits = sanitizeUnits(units, defaultUnits);
+    const matchedSurface = detectMatchingSurface(currentUnits);
+    root.dataset.surface = matchedSurface;
+    root.dataset.unitCallout = currentUnits.callout;
+    root.dataset.unitMath = currentUnits.mathEnv;
+    root.dataset.unitTimeline = currentUnits.timeline;
+    root.dataset.unitContainer = currentUnits.container;
+    root.dataset.unitWikilink = currentUnits.wikilink;
+
     document.querySelectorAll("[data-surface-option]").forEach((el) => {
-      const active = el.dataset.surfaceOption === surfaceId;
+      const active = el.dataset.surfaceOption === matchedSurface;
       el.classList.toggle("active", active);
       el.setAttribute("aria-pressed", active ? "true" : "false");
     });
+
+    const unitSelectors = [
+      ["[data-unit-callout-option]", "unitCalloutOption", currentUnits.callout],
+      ["[data-unit-math-option]", "unitMathOption", currentUnits.mathEnv],
+      ["[data-unit-timeline-option]", "unitTimelineOption", currentUnits.timeline],
+      ["[data-unit-container-option]", "unitContainerOption", currentUnits.container],
+      ["[data-unit-wikilink-option]", "unitWikilinkOption", currentUnits.wikilink],
+    ];
+    for (const [sel, dataKey, val] of unitSelectors) {
+      document.querySelectorAll(sel).forEach((el) => {
+        const active = el.dataset[dataKey] === val;
+        el.classList.toggle("active", active);
+        el.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+    }
+  };
+
+  const applySurface = (surfaceId) => {
+    const preset = SURFACE_PRESET_UNITS[surfaceId] || SURFACE_PRESET_UNITS.editorial;
+    applyUnits(preset);
   };
 
   const applyFont = (fontId) => {
@@ -167,6 +305,21 @@
       const active = el.dataset.fontOption === fontId;
       el.classList.toggle("active", active);
       el.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  };
+
+  const applyFontSize = (sizePx) => {
+    const next = clampFontSize(sizePx);
+    currentFontSize = next;
+    root.dataset.fontSize = String(next);
+    root.style.setProperty("--font-size", `${next}px`);
+    document.querySelectorAll("[data-fontsize-slider]").forEach((el) => {
+      if (el instanceof HTMLInputElement && Number(el.value) !== next) {
+        el.value = String(next);
+      }
+    });
+    document.querySelectorAll("[data-fontsize-value]").forEach((el) => {
+      el.textContent = `${next}px`;
     });
   };
 
@@ -607,8 +760,9 @@
   };
 
   applyTheme(pageTheme || readPref("folia-theme", "hoshino-theme") || defaultTheme);
-  applySurface(readPref("folia-surface") || defaultSurface);
+  applyUnits(currentUnits);
   applyFont(pageFont || readPref("folia-font") || defaultFont);
+  applyFontSize(currentFontSize);
   applyScale(readPref("folia-scale") || defaultScale);
   applyTemplates(currentTemplates);
 
@@ -634,12 +788,34 @@
   document.querySelectorAll("[data-surface-option]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const id = btn.dataset.surfaceOption;
-      if (!id) return;
+      if (!id || !SURFACE_PRESET_UNITS[id]) return;
+      const presetUnits = { ...SURFACE_PRESET_UNITS[id] };
       writePref("folia-surface", id);
-      applySurface(id);
+      writePref("folia-units", JSON.stringify(presetUnits));
+      applyUnits(presetUnits);
       syncActivePreset();
     });
   });
+
+  const bindUnitButtons = (selector, dataKey, unitKey) => {
+    document.querySelectorAll(selector).forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const val = btn.dataset[dataKey];
+        if (!val) return;
+        const nextUnits = { ...currentUnits, [unitKey]: val };
+        applyUnits(nextUnits);
+        writePref("folia-units", JSON.stringify(currentUnits));
+        writePref("folia-surface", detectMatchingSurface(currentUnits));
+        syncActivePreset();
+      });
+    });
+  };
+
+  bindUnitButtons("[data-unit-callout-option]", "unitCalloutOption", "callout");
+  bindUnitButtons("[data-unit-math-option]", "unitMathOption", "mathEnv");
+  bindUnitButtons("[data-unit-timeline-option]", "unitTimelineOption", "timeline");
+  bindUnitButtons("[data-unit-container-option]", "unitContainerOption", "container");
+  bindUnitButtons("[data-unit-wikilink-option]", "unitWikilinkOption", "wikilink");
 
   document.querySelectorAll("[data-font-option]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -648,6 +824,25 @@
       writePref("folia-font", id);
       applyFont(id);
       syncActivePreset();
+    });
+  });
+
+  document.querySelectorAll("[data-fontsize-slider]").forEach((slider) => {
+    slider.addEventListener("input", () => {
+      if (!(slider instanceof HTMLInputElement)) return;
+      const next = clampFontSize(slider.value);
+      writePref("folia-font-size", String(next));
+      applyFontSize(next);
+    });
+  });
+
+  document.querySelectorAll("[data-fontsize-step]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const delta = Number(btn.dataset.fontsizeStep);
+      if (!Number.isFinite(delta)) return;
+      const next = clampFontSize(currentFontSize + delta);
+      writePref("folia-font-size", String(next));
+      applyFontSize(next);
     });
   });
 
@@ -677,15 +872,18 @@
     removePref("folia-theme");
     removePref("hoshino-theme");
     removePref("folia-surface");
+    removePref("folia-units");
     removePref("folia-font");
+    removePref("folia-font-size");
     removePref("folia-scale");
     removePref("folia-math-title");
     removePref("folia-templates");
     currentMathTitlePreset = defaultMathTitle;
     currentTemplates = { ...defaultTemplates };
     applyTheme(pageTheme || defaultTheme);
-    applySurface(defaultSurface);
+    applyUnits(defaultUnits);
     applyFont(pageFont || defaultFont);
+    applyFontSize(defaultFontSize);
     applyScale(defaultScale);
     applyTemplates(currentTemplates);
     showToast("已恢复默认外观与模板");
@@ -731,8 +929,10 @@
       const id = btn.dataset.presetId;
       const preset = id ? TEMPLATE_PRESETS[id] : null;
       if (!preset) return;
+      const presetUnits = { ...(SURFACE_PRESET_UNITS[preset.surface] || SURFACE_PRESET_UNITS.editorial) };
       writePref("folia-theme", preset.theme);
       writePref("folia-surface", preset.surface);
+      writePref("folia-units", JSON.stringify(presetUnits));
       writePref("folia-font", preset.font);
       writePref("folia-scale", preset.scale);
       writePref("folia-math-title", preset.mathTitle);
@@ -740,7 +940,7 @@
       currentTemplates = { ...preset.templates };
       saveTemplates(currentTemplates);
       applyTheme(preset.theme);
-      applySurface(preset.surface);
+      applyUnits(presetUnits);
       applyFont(preset.font);
       applyScale(preset.scale);
       applyTemplates(currentTemplates);
@@ -828,35 +1028,55 @@
     });
   });
 
-  const buildExportPayload = () => ({
-    theme: root.dataset.theme || defaultTheme,
-    mode: root.dataset.mode === "dark" ? "dark" : "light",
-    appearance: {
-      surface: root.dataset.surface || defaultSurface,
-      font: root.dataset.font || defaultFont,
-      scale: root.dataset.scale || defaultScale,
-      mathTitle: currentMathTitlePreset,
-      templates: {
-        mathLocale: currentTemplates.mathLocale,
-        mathNumeral: currentTemplates.mathNumeral,
-        mathLabel: currentTemplates.mathLabel,
-        mathTitle: currentTemplates.mathTitle,
-        calloutHeader: currentTemplates.calloutHeader,
-        qedSymbol: currentTemplates.qedSymbol,
-        dateFormat: currentTemplates.dateFormat,
+  const buildExportPayload = () => {
+    const matched = detectMatchingSurface(currentUnits);
+    return {
+      theme: root.dataset.theme || defaultTheme,
+      mode: root.dataset.mode === "dark" ? "dark" : "light",
+      appearance: {
+        surface: matched === "custom" ? defaultSurface : matched,
+        units: {
+          callout: currentUnits.callout,
+          mathEnv: currentUnits.mathEnv,
+          timeline: currentUnits.timeline,
+          container: currentUnits.container,
+          wikilink: currentUnits.wikilink,
+        },
+        font: root.dataset.font || defaultFont,
+        fontSize: currentFontSize,
+        scale: root.dataset.scale || defaultScale,
+        mathTitle: currentMathTitlePreset,
+        templates: {
+          mathLocale: currentTemplates.mathLocale,
+          mathNumeral: currentTemplates.mathNumeral,
+          mathLabel: currentTemplates.mathLabel,
+          mathTitle: currentTemplates.mathTitle,
+          calloutHeader: currentTemplates.calloutHeader,
+          qedSymbol: currentTemplates.qedSymbol,
+          dateFormat: currentTemplates.dateFormat,
+        },
       },
-    },
-  });
+    };
+  };
 
   const buildSiteConfigSnippet = () => {
     const p = buildExportPayload();
+    const u = p.appearance.units;
     const t = p.appearance.templates;
     const q = (v) => JSON.stringify(v);
     return [
       `defaultTheme: ${q(p.theme)},`,
       `appearance: {`,
       `  surface: ${q(p.appearance.surface)},`,
+      `  units: {`,
+      `    callout: ${q(u.callout)},`,
+      `    mathEnv: ${q(u.mathEnv)},`,
+      `    timeline: ${q(u.timeline)},`,
+      `    container: ${q(u.container)},`,
+      `    wikilink: ${q(u.wikilink)},`,
+      `  },`,
       `  font: ${q(p.appearance.font)},`,
+      `  fontSize: ${p.appearance.fontSize},`,
       `  scale: ${q(p.appearance.scale)},`,
       `  mathTitle: ${q(p.appearance.mathTitle)},`,
       `  templates: {`,
@@ -962,12 +1182,76 @@
       recognizedCount++;
     }
 
+    if (appObj.units !== undefined) {
+      if (!isPlainObject(appObj.units)) {
+        showImportError("units 字段必须是对象");
+        return;
+      }
+      const rawUnits = appObj.units;
+      const nextUnits = {};
+      if (rawUnits.callout !== undefined) {
+        if (typeof rawUnits.callout !== "string" || !VALID_CALLOUT_UNITS.has(rawUnits.callout)) {
+          showImportError("无效的提示卡片样式 units.callout");
+          return;
+        }
+        nextUnits.callout = rawUnits.callout;
+        recognizedCount++;
+      }
+      if (rawUnits.mathEnv !== undefined) {
+        if (typeof rawUnits.mathEnv !== "string" || !VALID_MATH_UNITS.has(rawUnits.mathEnv)) {
+          showImportError("无效的数学环境样式 units.mathEnv");
+          return;
+        }
+        nextUnits.mathEnv = rawUnits.mathEnv;
+        recognizedCount++;
+      }
+      if (rawUnits.timeline !== undefined) {
+        if (typeof rawUnits.timeline !== "string" || !VALID_TIMELINE_UNITS.has(rawUnits.timeline)) {
+          showImportError("无效的时间线样式 units.timeline");
+          return;
+        }
+        nextUnits.timeline = rawUnits.timeline;
+        recognizedCount++;
+      }
+      if (rawUnits.container !== undefined) {
+        if (typeof rawUnits.container !== "string" || !VALID_CONTAINER_UNITS.has(rawUnits.container)) {
+          showImportError("无效的通用容器样式 units.container");
+          return;
+        }
+        nextUnits.container = rawUnits.container;
+        recognizedCount++;
+      }
+      if (rawUnits.wikilink !== undefined) {
+        if (typeof rawUnits.wikilink !== "string" || !VALID_WIKILINK_UNITS.has(rawUnits.wikilink)) {
+          showImportError("无效的双链样式 units.wikilink");
+          return;
+        }
+        nextUnits.wikilink = rawUnits.wikilink;
+        recognizedCount++;
+      }
+      next.units = nextUnits;
+    }
+
     if (appObj.font !== undefined) {
       if (typeof appObj.font !== "string" || !VALID_FONTS.has(appObj.font)) {
         showImportError("无效的正文字体 font");
         return;
       }
       next.font = appObj.font;
+      recognizedCount++;
+    }
+
+    if (appObj.fontSize !== undefined) {
+      if (
+        typeof appObj.fontSize !== "number" ||
+        !Number.isFinite(appObj.fontSize) ||
+        appObj.fontSize < MIN_FONT_SIZE ||
+        appObj.fontSize > MAX_FONT_SIZE
+      ) {
+        showImportError(`无效的正文字号 fontSize（范围 ${MIN_FONT_SIZE}–${MAX_FONT_SIZE}）`);
+        return;
+      }
+      next.fontSize = clampFontSize(appObj.fontSize);
       recognizedCount++;
     }
 
@@ -1050,13 +1334,22 @@
       writePref("folia-theme", next.theme);
       applyTheme(next.theme);
     }
-    if (next.surface) {
-      writePref("folia-surface", next.surface);
-      applySurface(next.surface);
+    if (next.surface || next.units) {
+      const baseUnits = next.surface
+        ? { ...SURFACE_PRESET_UNITS[next.surface] }
+        : { ...currentUnits };
+      const mergedUnits = { ...baseUnits, ...(next.units || {}) };
+      applyUnits(mergedUnits);
+      writePref("folia-units", JSON.stringify(currentUnits));
+      writePref("folia-surface", detectMatchingSurface(currentUnits));
     }
     if (next.font) {
       writePref("folia-font", next.font);
       applyFont(next.font);
+    }
+    if (next.fontSize !== undefined) {
+      writePref("folia-font-size", String(next.fontSize));
+      applyFontSize(next.fontSize);
     }
     if (next.scale) {
       writePref("folia-scale", next.scale);
@@ -1120,9 +1413,10 @@
   mobileNavMq.addEventListener?.("change", syncMenuBtnState);
   syncMenuBtnState();
 
-  // 4. Sidebar collapsible section groups
+  // 4. Sidebar collapsible section groups & nested subpage branches
   const navGroups = Array.from(document.querySelectorAll(".nav-group[data-nav-group]"));
-  if (navGroups.length > 0) {
+  const navBranches = Array.from(document.querySelectorAll(".nav-branch[data-nav-branch]"));
+  if (navGroups.length > 0 || navBranches.length > 0) {
     let navCollapsedMap = {};
     try {
       const raw = readPref("folia-nav-collapsed");
@@ -1136,27 +1430,38 @@
       navCollapsedMap = {};
     }
 
-    for (const groupEl of navGroups) {
-      const key = groupEl.dataset.navGroup;
-      const toggleBtn = groupEl.querySelector(":scope > .nav-group-toggle");
-      if (!key || !toggleBtn) continue;
-
-      const hasActive = groupEl.dataset.hasActive === "true";
+    const bindCollapsibleNav = (containerEl, key, toggleBtn) => {
+      if (!key || !toggleBtn) return;
+      const hasActive = containerEl.dataset.hasActive === "true";
       if (hasActive) {
-        groupEl.classList.remove("is-collapsed");
+        containerEl.classList.remove("is-collapsed");
         toggleBtn.setAttribute("aria-expanded", "true");
       } else if (Object.prototype.hasOwnProperty.call(navCollapsedMap, key)) {
         const collapsed = Boolean(navCollapsedMap[key]);
-        groupEl.classList.toggle("is-collapsed", collapsed);
+        containerEl.classList.toggle("is-collapsed", collapsed);
         toggleBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
       }
 
       toggleBtn.addEventListener("click", () => {
-        const collapsed = groupEl.classList.toggle("is-collapsed");
+        const collapsed = containerEl.classList.toggle("is-collapsed");
         toggleBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
         navCollapsedMap[key] = collapsed;
         writePref("folia-nav-collapsed", JSON.stringify(navCollapsedMap));
       });
+    };
+
+    for (const groupEl of navGroups) {
+      const key = groupEl.dataset.navGroup;
+      const toggleBtn = groupEl.querySelector(":scope > .nav-group-toggle");
+      bindCollapsibleNav(groupEl, key, toggleBtn);
+    }
+
+    for (const branchEl of navBranches) {
+      const key = branchEl.dataset.navBranch;
+      const toggleBtn =
+        branchEl.querySelector(":scope > .nav-branch-row > .nav-branch-toggle") ||
+        branchEl.querySelector(":scope > .nav-branch-folder");
+      bindCollapsibleNav(branchEl, key, toggleBtn);
     }
   }
 
