@@ -51,6 +51,8 @@ export interface SiteConfig {
   fonts: {
     zhSerifSource?: string;
     enSerifDir?: string;
+    /** Optional CJK Kaiti font directory (e.g. LXGW WenKai) used for Chinese italics instead of faux-slanted serif */
+    zhKaiDir?: string;
   };
 }
 

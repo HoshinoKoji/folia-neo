@@ -80,6 +80,7 @@ for (const abs of watchTargets) {
 
 Bun.serve({
   port: PORT,
+  idleTimeout: 0,
   fetch(req) {
     const url = new URL(req.url);
     if (url.pathname === "/__reload") {

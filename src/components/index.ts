@@ -352,7 +352,7 @@ export function registerComponentsPlugin(
         if (meta.id && onRegisterAnchor) {
           onRegisterAnchor({
             id: meta.id,
-            label: meta.title ? `${numberedLabel}（${meta.title}）` : numberedLabel,
+            label: meta.title ? `${numberedLabel} · ${meta.title}` : numberedLabel,
             kind,
             excerpt,
           });
@@ -363,7 +363,7 @@ export function registerComponentsPlugin(
         const numberedLabel = meta.numberedLabel ?? cfg.label;
         const idAttr = meta.id ? ` id="${escapeHtml(meta.id)}"` : "";
         const titleSpan = meta.title
-          ? `<span class="math-env-title">（${escapeHtml(meta.title)}）</span>`
+          ? `<span class="math-env-title">${escapeHtml(meta.title)}</span>`
           : "";
         if (meta.flags.has("collapsed")) {
           return `<details class="math-env math-env-${kind}"${idAttr}><summary class="math-env-head"><span class="math-env-label">${escapeHtml(numberedLabel)}</span>${titleSpan}<span class="callout-chevron" aria-hidden="true"></span></summary><div class="math-env-body">\n`;

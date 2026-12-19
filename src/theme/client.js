@@ -316,6 +316,15 @@
         flashCopyButton(mathBtn);
         showToast("已复制 LaTeX 源码");
       }
+      return;
+    }
+
+    const tappedMath = target.closest(".math-block[data-tex]");
+    document.querySelectorAll(".math-block.is-active").forEach((el) => {
+      if (el !== tappedMath) el.classList.remove("is-active");
+    });
+    if (tappedMath) {
+      tappedMath.classList.toggle("is-active");
     }
   });
 

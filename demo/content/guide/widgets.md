@@ -55,7 +55,7 @@ tags:
 *Folia ventis tradita non pereunt, si ordine servata sunt.*
 :::
 ::: col [译注]
-托付于风的散页，若井然有序，亦不至散佚。〈示例拉丁语句，演示 `:::: parallel` 与 `〈…〉` 行内夹注。〉
+*托付于风的散页，若井然有序，亦不至散佚。*〈中文斜体默认以正体楷书呈现，西文保留真斜体；示例同时演示 `:::: parallel` 与 `〈…〉` 行内夹注。〉
 :::
 ::::
 

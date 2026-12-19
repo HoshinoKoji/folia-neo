@@ -92,10 +92,10 @@ describe("Markdown components, math environments, tables, tasks, and timeline", 
     });
 
     for (const a of pass1.anchors) anchorIndex.set(a.id, a);
-    expect(anchorIndex.get("def-simplex")?.label).toBe("定义 1（概率单纯形）");
+    expect(anchorIndex.get("def-simplex")?.label).toBe("定义 1 · 概率单纯形");
     expect(anchorIndex.get("def-simplex")?.kind).toBe("definition");
     expect(anchorIndex.get("def-simplex")?.excerpt).toContain("向量");
-    expect(anchorIndex.get("thm-shift")?.label).toBe("定理 1（平移不变性）");
+    expect(anchorIndex.get("thm-shift")?.label).toBe("定理 1 · 平移不变性");
     expect(anchorIndex.get("thm-shift")?.kind).toBe("theorem");
 
     const pass2 = renderMarkdown(src, {
@@ -116,8 +116,8 @@ describe("Markdown components, math environments, tables, tasks, and timeline", 
     expect(pass2.html).toContain(">定理 2</span>");
     expect(pass2.html).toContain('<details class="math-env math-env-proof"');
     expect(pass2.html).toContain('class="math-env-qed"');
-    expect(pass2.html).toContain('data-target="def-simplex">定义 1（概率单纯形）</a>');
-    expect(pass2.html).toContain('data-target="thm-shift">定理 1（平移不变性）</a>');
+    expect(pass2.html).toContain('data-target="def-simplex">定义 1 · 概率单纯形</a>');
+    expect(pass2.html).toContain('data-target="thm-shift">定理 1 · 平移不变性</a>');
   });
 
   test("renders built-in gemini/gpt and custom callouts with anchor registration", () => {

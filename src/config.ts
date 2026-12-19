@@ -56,6 +56,7 @@ export const defaultSiteConfig: SiteConfig = {
   fonts: {
     zhSerifSource: process.env.FONT_ZH_SERIF_DIR,
     enSerifDir: process.env.FONT_EN_SERIF_DIR,
+    zhKaiDir: process.env.FONT_ZH_KAI_DIR,
   },
 };
 
@@ -159,6 +160,8 @@ export async function loadSiteConfig(
         userCfg.fonts?.zhSerifSource ?? process.env.FONT_ZH_SERIF_DIR ?? defaultSiteConfig.fonts.zhSerifSource,
       enSerifDir:
         userCfg.fonts?.enSerifDir ?? process.env.FONT_EN_SERIF_DIR ?? defaultSiteConfig.fonts.enSerifDir,
+      zhKaiDir:
+        userCfg.fonts?.zhKaiDir ?? process.env.FONT_ZH_KAI_DIR ?? defaultSiteConfig.fonts.zhKaiDir,
     },
   };
 }

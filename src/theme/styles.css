@@ -61,6 +61,10 @@
 
   --font-serif: "Folia En Serif", "EB Garamond", "Folia Zh Serif",
     "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", "STSong", Georgia, serif;
+  --font-zh-italic: "Folia Zh Kai", "LXGW WenKai", "Kaiti SC", "STKaiti",
+    "KaiTi", "BiauKai", "DFKai-SB", "AR PL UKai CN", "FangSong", "STFangsong",
+    "Folia Zh Serif", "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", serif;
+  --font-serif-italic: "Folia En Serif", "EB Garamond", var(--font-zh-italic), Georgia, serif;
   --font-sans: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
     system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular,
@@ -254,7 +258,18 @@ body {
   font-family: var(--font-serif);
   font-size: 16.5px;
   line-height: 1.82;
+  font-synthesis: weight;
+  font-synthesis-style: none;
   transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+em,
+i,
+cite {
+  font-family: var(--font-serif-italic);
+  font-style: italic;
+  font-synthesis: weight;
+  font-synthesis-style: none;
 }
 
 body[data-font="sans"] {
@@ -1076,24 +1091,39 @@ img {
 /* KaTeX Math */
 .math-block {
   position: relative;
-  margin: 1.15em 0;
-  padding: 10px 36px 10px 8px;
+  margin: 1.25em 0;
+  padding: 8px 6px;
   border-radius: var(--radius-sm);
-  overflow-x: auto;
-  overflow-y: hidden;
-  text-align: center;
-  transition: background-color 0.16s ease;
+  overflow: visible;
+  transition: background-color 0.16s ease, box-shadow 0.16s ease;
 }
 
-.math-block[data-tex]:hover {
+.math-block-inner {
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 4px;
+  text-align: center;
+}
+
+.math-block-inner > .katex-display {
+  width: max-content;
+  min-width: 100%;
+  margin: 0.2em 0 !important;
+}
+
+.math-block[data-tex]:hover,
+.math-block[data-tex].is-active {
   background: color-mix(in srgb, var(--bg-accent-soft) 55%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 18%, transparent);
 }
 
 .math-copy-btn {
   position: absolute;
-  top: 6px;
-  right: 8px;
-  padding: 2px 8px;
+  top: -11px;
+  right: 6px;
+  z-index: 3;
+  padding: 2px 9px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--bg-elevated);
@@ -1101,15 +1131,19 @@ img {
   font-family: var(--font-sans);
   font-size: 0.7rem;
   line-height: 1.4;
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
   opacity: 0;
+  pointer-events: none;
   transition: opacity 0.15s ease, border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
 
 .math-block:hover .math-copy-btn,
+.math-block.is-active .math-copy-btn,
 .math-copy-btn:focus-visible,
 .math-copy-btn.copied {
   opacity: 1;
+  pointer-events: auto;
 }
 
 .math-copy-btn:hover {
@@ -1122,12 +1156,6 @@ img {
   border-color: var(--tip);
   background: var(--tip-bg);
   color: var(--tip);
-}
-
-@media (hover: none) {
-  .math-copy-btn {
-    opacity: 0.85;
-  }
 }
 
 .math-inline[data-tex] {
@@ -1148,19 +1176,24 @@ img {
 }
 
 /* --------------------------------------------------------------------------
-   Academic Math Environments (Theorem / Lemma / Definition / Proof / ...)
+   Academic Math Environments (Monograph / Editorial Style)
    -------------------------------------------------------------------------- */
 .math-env {
   --env-accent: var(--primary);
-  --env-bg: var(--bg-accent-soft);
-  --env-head-bg: color-mix(in srgb, var(--primary) 8%, transparent);
-  margin: 1.35em 0;
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  border: 1px solid var(--border);
-  border-left: 3.5px solid var(--env-accent);
+  --env-bg: color-mix(in srgb, var(--primary) 3.8%, transparent);
+  margin: 1.55em 0;
+  padding: 13px 16px 14px;
+  border: none;
+  border-top: 1.5px solid color-mix(in srgb, var(--env-accent) 42%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--env-accent) 20%, transparent);
+  border-radius: 0;
   background: var(--env-bg);
-  overflow: hidden;
-  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+  overflow: visible;
+  transition: background-color 0.18s ease, box-shadow 0.2s ease;
+}
+
+[data-mode="dark"] .math-env {
+  --env-bg: color-mix(in srgb, var(--env-accent) 6.5%, transparent);
 }
 
 .math-env:target {
@@ -1172,12 +1205,30 @@ img {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px 8px;
-  padding: 8px 16px;
-  background: var(--env-head-bg);
-  border-bottom: 1px solid color-mix(in srgb, var(--env-accent) 16%, var(--border));
+  gap: 4px 10px;
+  padding: 0 0 7px;
+  background: transparent;
+  border-bottom: none;
   font-family: var(--font-sans);
   font-size: 0.9rem;
+}
+
+details.math-env > summary.math-env-head {
+  cursor: pointer;
+  list-style: none;
+  padding-bottom: 0;
+}
+
+details.math-env > summary.math-env-head::-webkit-details-marker {
+  display: none;
+}
+
+details.math-env[open] > summary.math-env-head {
+  padding-bottom: 8px;
+}
+
+details.math-env > summary.math-env-head .callout-chevron {
+  margin-left: auto;
 }
 
 .math-env-head:hover .heading-anchor,
@@ -1189,7 +1240,7 @@ img {
 .math-env-label {
   font-weight: 700;
   color: var(--env-accent);
-  letter-spacing: 0.01em;
+  letter-spacing: 0.03em;
 }
 
 .math-env-title {
@@ -1199,7 +1250,7 @@ img {
 }
 
 .math-env-body {
-  padding: 12px 16px 14px;
+  padding: 0;
 }
 
 .math-env-body::after {
@@ -1221,44 +1272,60 @@ img {
 .math-env-proposition,
 .math-env-corollary {
   --env-accent: var(--primary-deep);
-  --env-bg: color-mix(in srgb, var(--bg-accent-soft) 78%, var(--bg-elevated));
-  --env-head-bg: color-mix(in srgb, var(--primary) 10%, transparent);
+  --env-bg: color-mix(in srgb, var(--primary) 3.8%, transparent);
 }
 
 .math-env-definition {
   --env-accent: var(--tip);
-  --env-bg: var(--tip-bg);
-  --env-head-bg: color-mix(in srgb, var(--tip) 11%, transparent);
+  --env-bg: color-mix(in srgb, var(--tip) 4%, transparent);
+  border-top: none;
+  border-bottom: none;
+  border-left: 2px solid color-mix(in srgb, var(--tip) 68%, transparent);
+  border-radius: 0 4px 4px 0;
+  padding: 11px 16px 12px 18px;
 }
 
 .math-env-example {
   --env-accent: var(--accent-deep);
-  --env-bg: color-mix(in srgb, var(--bg-pink-soft) 72%, var(--bg-elevated));
-  --env-head-bg: color-mix(in srgb, var(--accent) 9%, transparent);
+  --env-bg: color-mix(in srgb, var(--accent) 3.5%, transparent);
+  border-top: none;
+  border-bottom: none;
+  border-left: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 0 4px 4px 0;
+  padding: 11px 16px 12px 18px;
 }
 
 .math-env-remark {
   --env-accent: var(--fg-muted);
-  --env-bg: var(--bg-subtle);
-  --env-head-bg: color-mix(in srgb, var(--fg-muted) 8%, transparent);
+  --env-bg: transparent;
+  border-top: none;
+  border-bottom: none;
+  border-left: 1.5px dashed var(--border-strong);
+  padding: 8px 14px 8px 16px;
 }
 
 .math-env-proof {
   --env-accent: var(--border-strong);
   --env-bg: transparent;
-  --env-head-bg: transparent;
   border: none;
-  border-left: 2px solid var(--border-strong);
+  border-left: 1.5px solid color-mix(in srgb, var(--border-strong) 80%, transparent);
   border-radius: 0;
-  padding-left: 2px;
+  padding: 4px 12px 6px 16px;
+  margin: 1.1em 0 1.4em;
+}
+
+[data-mode="dark"] .math-env-proof,
+[data-mode="dark"] .math-env-remark {
+  --env-bg: transparent;
 }
 
 .math-env-proof .math-env-head,
 .math-env-proof .math-env-header {
-  padding: 4px 14px 2px;
-  border-bottom: none;
-  font-family: var(--font-serif);
+  padding: 0 0 4px;
+  font-family: var(--font-serif-italic);
   font-style: italic;
+  font-synthesis: weight;
+  font-synthesis-style: none;
 }
 
 .math-env-proof .math-env-kind,
@@ -1268,7 +1335,7 @@ img {
 }
 
 .math-env-proof .math-env-body {
-  padding: 4px 14px 6px;
+  padding: 2px 0 0;
 }
 
 .math-env-qed {
@@ -1339,7 +1406,7 @@ body.notes-collapsed .inline-note.expanded .inline-note-text {
 }
 
 /* --------------------------------------------------------------------------
-   Widgets: Callouts (Claude / DeepSeek / Gemini / GPT / Note / Tip / Warn)
+   Widgets: Callouts (Airy Margin-Note Editorial Style)
    Supports two border accent modes:
    - left (default on standard pages, or explicit `::: note left`)
    - top  (automatic inside timelines, `calloutStyle: top`, or explicit `::: note top`)
@@ -1347,48 +1414,56 @@ body.notes-collapsed .inline-note.expanded .inline-note-text {
    -------------------------------------------------------------------------- */
 .callout {
   --callout-accent: var(--primary);
-  --callout-bg: var(--bg-accent-soft);
-  margin: 1.3em 0;
-  padding: 14px 18px;
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  border: 1px solid var(--border);
-  border-left: 4px solid var(--callout-accent);
+  --callout-bg: color-mix(in srgb, var(--primary) 4.2%, transparent);
+  margin: 1.35em 0;
+  padding: 11px 18px 12px 18px;
+  border: none;
+  border-left: 2.5px solid var(--callout-accent);
+  border-radius: 0 6px 6px 0;
   background: var(--callout-bg);
+}
+
+[data-mode="dark"] .callout {
+  background: color-mix(in srgb, var(--callout-accent) 7.5%, transparent);
 }
 
 .callout-claude {
   --callout-accent: var(--claude);
-  --callout-bg: var(--claude-bg);
+  --callout-bg: color-mix(in srgb, var(--claude) 4.5%, transparent);
 }
 
 .callout-deepseek {
   --callout-accent: var(--deepseek);
-  --callout-bg: var(--deepseek-bg);
+  --callout-bg: color-mix(in srgb, var(--deepseek) 4.5%, transparent);
 }
 
 .callout-gemini {
   --callout-accent: var(--gemini);
-  --callout-bg: var(--gemini-bg);
+  --callout-bg: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--gemini) 5%, transparent),
+    color-mix(in srgb, var(--accent) 4.2%, transparent)
+  );
 }
 
 .callout-gpt {
   --callout-accent: var(--gpt);
-  --callout-bg: var(--gpt-bg);
+  --callout-bg: color-mix(in srgb, var(--gpt) 4.5%, transparent);
 }
 
 .callout-tip {
   --callout-accent: var(--tip);
-  --callout-bg: var(--tip-bg);
+  --callout-bg: color-mix(in srgb, var(--tip) 4.5%, transparent);
 }
 
 .callout-warn {
   --callout-accent: var(--warn);
-  --callout-bg: var(--warn-bg);
+  --callout-bg: color-mix(in srgb, var(--warn) 5.5%, transparent);
 }
 
 .callout-quote {
   --callout-accent: var(--accent);
-  --callout-bg: var(--bg-pink-soft);
+  --callout-bg: color-mix(in srgb, var(--accent) 4%, transparent);
 }
 
 /* Top-border accent mode (explicit, page-level, or automatic inside timelines) */
@@ -1396,23 +1471,26 @@ body.notes-collapsed .inline-note.expanded .inline-note-text {
 body[data-callout-style="top"] .callout:not(.callout-accent-left),
 body:not([data-callout-style="left"]) .page-timeline .callout:not(.callout-accent-left),
 body:not([data-callout-style="left"]) .widget-timeline .callout:not(.callout-accent-left) {
-  border-radius: 0 0 var(--radius-md) var(--radius-md);
-  border-left: 1px solid var(--border);
-  border-top: 3.5px solid var(--callout-accent);
+  border-radius: 0 0 6px 6px;
+  border-left: none;
+  border-top: 2px solid color-mix(in srgb, var(--callout-accent) 78%, transparent);
+  padding: 12px 16px 12px;
 }
 
 /* Explicit left-border override */
 .callout.callout-accent-left {
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  border-top: 1px solid var(--border);
-  border-left: 4px solid var(--callout-accent);
+  border-radius: 0 6px 6px 0;
+  border-top: none;
+  border-left: 2.5px solid var(--callout-accent);
+  padding: 11px 18px 12px 18px;
 }
 
 .callout-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 10px;
+  gap: 10px;
+  margin-bottom: 6px;
   font-family: var(--font-sans);
   list-style: none;
 }
@@ -1423,7 +1501,7 @@ details.callout > summary.callout-header {
 }
 
 details.callout[open] > summary.callout-header {
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 details.callout > summary::-webkit-details-marker {
@@ -1433,31 +1511,44 @@ details.callout > summary::-webkit-details-marker {
 .callout-badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: var(--callout-accent);
-  color: #ffffff;
-  font-size: 0.78rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  gap: 7px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--callout-accent);
+  font-size: 0.79rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
 }
 
-.callout-gemini .callout-badge {
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--callout-accent) 85%, #5c87e6),
-    var(--callout-accent) 52%,
-    color-mix(in srgb, var(--callout-accent) 76%, #d87ba8)
-  );
+.callout-badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 1.5px;
+  transform: rotate(45deg);
+  background: var(--callout-accent);
+  flex: 0 0 auto;
+  opacity: 0.88;
+}
+
+.callout-gemini .callout-badge::before {
+  background: linear-gradient(135deg, #5c87e6, var(--callout-accent) 52%, #d87ba8);
 }
 
 .callout-chevron::after {
   content: "展开 ▾";
-  font-size: 0.76rem;
+  font-size: 0.75rem;
+  color: var(--fg-faint);
+  transition: color 0.15s ease;
+}
+
+summary:hover .callout-chevron::after {
   color: var(--fg-muted);
 }
 
 details.callout[open] .callout-chevron::after,
+details.math-env[open] .callout-chevron::after,
 details.mobile-toc[open] .callout-chevron::after {
   content: "收起 ▴";
 }
@@ -1496,12 +1587,15 @@ details.mobile-toc[open] .callout-chevron::after {
   font-family: var(--font-sans);
 }
 
+.timeline-count,
 .timeline-toolbar-count,
 .timeline-toolbar-meta {
   font-size: 0.8rem;
   color: var(--fg-muted);
 }
 
+.timeline-toolbar-left,
+.timeline-toolbar-right,
 .timeline-toolbar-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1564,23 +1658,23 @@ details.mobile-toc[open] .callout-chevron::after {
 
 .timeline-track {
   position: relative;
-  padding-left: 26px;
+  padding-left: 24px;
 }
 
 .timeline-track::before {
   content: "";
   position: absolute;
-  left: 7px;
-  top: 14px;
-  bottom: 14px;
-  width: 2px;
+  left: 5px;
+  top: 10px;
+  bottom: 10px;
+  width: 1.5px;
   border-radius: 2px;
   background: linear-gradient(
     to bottom,
     var(--primary) 0%,
     var(--accent) 100%
   );
-  opacity: 0.45;
+  opacity: 0.35;
 }
 
 .timeline-entry {
@@ -1594,13 +1688,13 @@ details.mobile-toc[open] .callout-chevron::after {
 
 .timeline-dot {
   position: absolute;
-  left: -25px;
-  top: 18px;
-  width: 14px;
-  height: 14px;
+  left: -23.5px;
+  top: 7px;
+  width: 10px;
+  height: 10px;
   border-radius: 999px;
-  background: var(--bg-elevated);
-  border: 3px solid var(--primary);
+  background: var(--bg);
+  border: 2px solid var(--primary);
   box-shadow: 0 0 0 3px var(--bg);
   transition: border-color 0.2s ease, transform 0.2s ease;
 }
@@ -1608,42 +1702,51 @@ details.mobile-toc[open] .callout-chevron::after {
 .timeline-entry:hover .timeline-dot,
 .timeline-entry:target .timeline-dot {
   border-color: var(--accent);
-  transform: scale(1.12);
+  transform: scale(1.18);
 }
 
 .timeline-card {
-  padding: 18px 22px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-sm);
-  transition: border-color 0.2s ease;
+  padding: 0 4px 20px 6px;
+  border: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.timeline-entry:last-child .timeline-card {
+  border-bottom: none;
+  padding-bottom: 4px;
 }
 
 .timeline-entry:target .timeline-card {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  background: color-mix(in srgb, var(--accent-soft) 45%, transparent);
+  border-radius: var(--radius-sm);
+  padding: 10px 14px 14px;
 }
 
 .timeline-entry-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
-  margin-bottom: 12px;
+  align-items: baseline;
+  gap: 6px 10px;
+  margin-bottom: 10px;
   font-family: var(--font-sans);
 }
 
 .timeline-date-pill {
   display: inline-flex;
   align-items: center;
-  padding: 3px 11px;
-  border-radius: 999px;
-  background: linear-gradient(120deg, var(--primary-soft), var(--accent-soft));
-  border: 1px solid color-mix(in srgb, var(--primary) 28%, transparent);
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
   color: var(--primary-deep);
+  font-family: var(--font-mono);
   font-size: 0.82rem;
-  font-weight: 700;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1659,31 +1762,32 @@ details.mobile-toc[open] .callout-chevron::after {
 }
 
 /* --------------------------------------------------------------------------
-   Widgets: Columns / Parallel / Card / Details
+   Widgets: Columns / Parallel / Card / Details (Airy Editorial Style)
    -------------------------------------------------------------------------- */
 .widget-columns {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 16px;
-  margin: 1.3em 0;
+  gap: 18px;
+  margin: 1.4em 0;
 }
 
 .widget-col,
 .widget-card {
-  padding: 16px 18px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-sm);
+  padding: 14px 16px 12px;
+  border: none;
+  border-top: 1.5px solid var(--border-strong);
+  border-radius: 0 0 6px 6px;
+  background: color-mix(in srgb, var(--bg-subtle) 48%, transparent);
+  box-shadow: none;
 }
 
 .widget-col-label,
 .widget-card-title {
   margin-bottom: 8px;
   font-family: var(--font-sans);
-  font-size: 0.8rem;
+  font-size: 0.76rem;
   font-weight: 700;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.06em;
   color: var(--primary-deep);
   text-transform: uppercase;
 }
@@ -1694,11 +1798,13 @@ details.mobile-toc[open] .callout-chevron::after {
 }
 
 .widget-details {
-  margin: 1.15em 0;
-  padding: 12px 16px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background: var(--bg-subtle);
+  margin: 1.2em 0;
+  padding: 10px 4px;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
 }
 
 .widget-details > summary {
@@ -1909,18 +2015,18 @@ details.mobile-toc[open] .callout-chevron::after {
 .home-card {
   display: flex;
   flex-direction: column;
-  padding: 18px 20px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
+  padding: 16px 18px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
   background: var(--bg-elevated);
-  box-shadow: var(--shadow-sm);
-  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  box-shadow: none;
+  transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
 }
 
 .home-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--primary);
-  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+  background: color-mix(in srgb, var(--bg-accent-soft) 55%, var(--bg-elevated));
   text-decoration: none;
 }
 
@@ -2510,8 +2616,14 @@ body.lightbox-open {
   .search-trigger kbd {
     display: none;
   }
+  .timeline-track {
+    padding-left: 20px;
+  }
+  .timeline-dot {
+    left: -19.5px;
+  }
   .timeline-card {
-    padding: 14px 16px;
+    padding: 0 2px 18px 2px;
   }
   .pager {
     grid-template-columns: 1fr;
