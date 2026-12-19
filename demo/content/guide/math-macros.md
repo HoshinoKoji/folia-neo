@@ -45,7 +45,7 @@ $$
 $$
 :::
 
-::: proof collapsed [展开证明]
+::: proof collapsed
 依据 [[def-softmax]]，对任意分量 $i \in \{1, \dots, K\}$ 展开分子与分母：
 
 $$

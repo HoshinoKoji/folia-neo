@@ -1373,6 +1373,29 @@ details.math-env > summary.math-env-head .callout-chevron {
   margin-left: auto;
 }
 
+details.math-env-proof > summary.math-env-head .callout-chevron {
+  margin-left: 6px;
+}
+
+details.math-env-proof:not([open]) > summary.math-env-head .callout-chevron::after {
+  content: "···";
+  font-style: normal;
+  font-size: 0.85rem;
+  letter-spacing: 0.14em;
+  color: var(--fg-faint);
+}
+
+details.math-env-proof[open] > summary.math-env-head .callout-chevron {
+  margin-left: auto;
+}
+
+details.math-env-proof[open] > summary.math-env-head .callout-chevron::after {
+  content: "▴";
+  font-style: normal;
+  font-size: 0.72rem;
+  color: var(--fg-faint);
+}
+
 .math-env-head:hover .heading-anchor,
 .math-env-header:hover .heading-anchor {
   opacity: 1;
