@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { buildSite } from "../src/build.ts";
 import { defaultMacros } from "../src/config.ts";
 import { resolveMacrosForFile } from "../src/macros.ts";
-import { renderMarkdown } from "../src/markdown.ts";
+import { injectInlineMathLineBreaks, renderMarkdown } from "../src/markdown.ts";
 import type { AnchorTarget, LinkPreviewItem } from "../src/types.ts";
 
 const ENGINE_ROOT = resolve(import.meta.dir, "..");
@@ -369,5 +369,60 @@ describe("End-to-end site build", () => {
     expect(html).toContain('"mathNumeral":"roman"');
     expect(html).toContain('data-tpl-numeral="roman"');
     expect(html).toContain('"qedSymbol":"Q.E.D."');
+  });
+});
+
+describe("inline KaTeX punctuation line breaking", () => {
+  test("injects \\allowbreak after top-level commas and semicolons while respecting groups and escapes", () => {
+    expect(injectInlineMathLineBreaks("a_1, a_2, a_3")).toBe(
+      "a_1,\\allowbreak  a_2,\\allowbreak  a_3",
+    );
+    expect(injectInlineMathLineBreaks("(x_1, x_2; y_1, y_2)")).toBe(
+      "(x_1,\\allowbreak  x_2;\\allowbreak  y_1,\\allowbreak  y_2)",
+    );
+    // Escaped set braces stay top-level so set listings wrap cleanly
+    expect(injectInlineMathLineBreaks("\\{e_1, e_2, e_3\\}")).toBe(
+      "\\{e_1,\\allowbreak  e_2,\\allowbreak  e_3\\}",
+    );
+    // Skip inside braces, \left...\right, environments, spacing commands, digit separators, trailing punctuation
+    expect(injectInlineMathLineBreaks("a_{i,j}, b_{k,l}")).toBe(
+      "a_{i,j},\\allowbreak  b_{k,l}",
+    );
+    expect(injectInlineMathLineBreaks("\\left(a, b\\right)")).toBe("\\left(a, b\\right)");
+    expect(injectInlineMathLineBreaks("\\begin{pmatrix}1, 2\\end{pmatrix}")).toBe(
+      "\\begin{pmatrix}1, 2\\end{pmatrix}",
+    );
+    expect(injectInlineMathLineBreaks("x\\,y\\;z")).toBe("x\\,y\\;z");
+    expect(injectInlineMathLineBreaks("1,000 + 2,500")).toBe("1,000 + 2,500");
+    expect(injectInlineMathLineBreaks("x = 1,")).toBe("x = 1,");
+    expect(injectInlineMathLineBreaks("a,\\allowbreak b")).toBe("a,\\allowbreak b");
+  });
+
+  test("splits KaTeX .base spans for inline lists while preserving clean data-tex and untouched block math", () => {
+    const res = renderMarkdown(
+      "行内列表 $e_1 \\otimes e_1, e_1 \\otimes e_2, e_2 \\otimes e_1, e_2 \\otimes e_2$ 与集合 $\\{a_1, a_2, a_3\\}$。\n\n$$a_1, a_2, a_3$$\n",
+      {
+        macros: defaultMacros,
+        filePath: "inline-break.md",
+      },
+    );
+    expect(res.warnings).toHaveLength(0);
+    // Clean data-tex must never expose synthetic \allowbreak
+    expect(res.html).toContain(
+      'data-tex="e_1 \\otimes e_1, e_1 \\otimes e_2, e_2 \\otimes e_1, e_2 \\otimes e_2"',
+    );
+    expect(res.html).not.toContain("\\allowbreak");
+
+    // Extract first inline math HTML and confirm KaTeX emitted separate .base chunks & allowbreak spaces
+    const inlineMatches = [...res.html.matchAll(/<span class="math-inline"[^>]*>([\s\S]*?)<\/span>(?=<\/p>| 与集合)/g)];
+    expect(inlineMatches.length).toBeGreaterThanOrEqual(1);
+    const firstInline = inlineMatches[0][1];
+    expect(firstInline).toContain("mspace allowbreak");
+    expect((firstInline.match(/class="base"/g) || []).length).toBeGreaterThanOrEqual(4);
+
+    // Block math should NOT get synthetic allowbreak spans
+    const blockMatch = res.html.match(/<div class="math-block"[\s\S]*?<\/div>\n/);
+    expect(blockMatch).not.toBeNull();
+    expect(blockMatch![0]).not.toContain("mspace allowbreak");
   });
 });

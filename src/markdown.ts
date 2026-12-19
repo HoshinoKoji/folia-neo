@@ -72,6 +72,103 @@ export function slugifyHeading(text: string): string {
   return cleaned || "section";
 }
 
+/**
+ * Inject `\allowbreak ` after top-level `,` and `;` in inline LaTeX so KaTeX
+ * splits `.base` chunks at punctuation and wraps gracefully on narrow screens.
+ * Preserves `{...}` groups, `\left...\right`, `\begin...\end`, spacing commands
+ * (`\,`, `\;`), digit separators (`1,000`), and trailing punctuation untouched.
+ */
+export function injectInlineMathLineBreaks(latex: string): string {
+  const src = latex;
+  const len = src.length;
+  let out = "";
+  let braceDepth = 0;
+  let leftRightDepth = 0;
+  let envDepth = 0;
+  let i = 0;
+
+  while (i < len) {
+    const ch = src[i];
+
+    // Skip LaTeX line comments
+    if (ch === "%") {
+      const nl = src.indexOf("\n", i);
+      if (nl === -1) {
+        out += src.slice(i);
+        break;
+      }
+      out += src.slice(i, nl + 1);
+      i = nl + 1;
+      continue;
+    }
+
+    // Parse control sequences (`\,`, `\;`, `\{`, `\left`, `\begin`, etc.)
+    if (ch === "\\") {
+      if (i + 1 >= len) {
+        out += ch;
+        i++;
+        continue;
+      }
+      const next = src[i + 1];
+      if (/[A-Za-z]/.test(next)) {
+        let j = i + 2;
+        while (j < len && /[A-Za-z]/.test(src[j])) j++;
+        const cmd = src.slice(i + 1, j);
+        if (cmd === "left") leftRightDepth++;
+        else if (cmd === "right") leftRightDepth = Math.max(0, leftRightDepth - 1);
+        else if (cmd === "begin") envDepth++;
+        else if (cmd === "end") envDepth = Math.max(0, envDepth - 1);
+        out += src.slice(i, j);
+        i = j;
+      } else {
+        // Control symbol such as `\,`, `\;`, `\{`, `\}`, `\\`, `\%`
+        out += src.slice(i, i + 2);
+        i += 2;
+      }
+      continue;
+    }
+
+    if (ch === "{") {
+      braceDepth++;
+      out += ch;
+      i++;
+      continue;
+    }
+
+    if (ch === "}") {
+      braceDepth = Math.max(0, braceDepth - 1);
+      out += ch;
+      i++;
+      continue;
+    }
+
+    if ((ch === "," || ch === ";") && braceDepth === 0 && leftRightDepth === 0 && envDepth === 0) {
+      out += ch;
+      const rest = src.slice(i + 1);
+      const isDigitSep =
+        ch === "," &&
+        i > 0 &&
+        /[0-9]/.test(src[i - 1]) &&
+        i + 1 < len &&
+        /[0-9]/.test(src[i + 1]);
+      const hasTrailingContent = /\S/.test(rest);
+      const nextStartsWithBreakOrScript =
+        /^\s*(?:\\(?:allowbreak|nobreak|newline|\\)(?![A-Za-z])|[_^])/.test(rest);
+
+      if (!isDigitSep && hasTrailingContent && !nextStartsWithBreakOrScript) {
+        out += "\\allowbreak ";
+      }
+      i++;
+      continue;
+    }
+
+    out += ch;
+    i++;
+  }
+
+  return out;
+}
+
 function renderLatex(
   latex: string,
   displayMode: boolean,
@@ -81,19 +178,41 @@ function renderLatex(
   collectOnly: boolean,
 ): string {
   if (collectOnly) return "";
+  const trimmed = latex.trim();
+  const prepared = displayMode ? trimmed : injectInlineMathLineBreaks(trimmed);
   try {
     // Clone macros per render so \gdef cannot leak unexpectedly across unrelated pages
-    return katex.renderToString(latex.trim(), {
+    const html = katex.renderToString(prepared, {
       displayMode,
       macros: { ...macros },
       throwOnError: true,
       strict: "ignore",
       trust: true,
     });
+    if (!displayMode && prepared !== trimmed) {
+      return html.replace(
+        /<annotation encoding="application\/x-tex">[\s\S]*?<\/annotation>/,
+        () => `<annotation encoding="application/x-tex">${escapeHtml(trimmed)}</annotation>`,
+      );
+    }
+    return html;
   } catch (err) {
+    if (!displayMode && prepared !== trimmed) {
+      try {
+        return katex.renderToString(trimmed, {
+          displayMode: false,
+          macros: { ...macros },
+          throwOnError: true,
+          strict: "ignore",
+          trust: true,
+        });
+      } catch {
+        // Fall through to warning with original error below.
+      }
+    }
     const msg = err instanceof Error ? err.message : String(err);
-    warnings.push(`[katex] ${filePath}: ${msg} | tex="${latex.trim().slice(0, 80)}"`);
-    return katex.renderToString(latex.trim(), {
+    warnings.push(`[katex] ${filePath}: ${msg} | tex="${trimmed.slice(0, 80)}"`);
+    return katex.renderToString(trimmed, {
       displayMode,
       macros: { ...macros },
       throwOnError: false,
