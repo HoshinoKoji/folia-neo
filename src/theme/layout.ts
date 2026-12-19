@@ -274,9 +274,109 @@ export function renderPageHtml(opts: RenderPageOptions): string {
             </div>
           </div>
           <div class="appearance-footer">
+            <button class="appearance-studio-btn" id="template-studio-open" type="button">模板配置 ⚙</button>
             <button class="appearance-reset" id="appearance-reset" type="button">恢复默认</button>
           </div>
         </div>`;
+
+  const templateStudioModalHtml = `<div class="template-backdrop" id="template-backdrop" role="dialog" aria-modal="true" aria-label="运行时模板与预设">
+    <div class="template-dialog">
+      <div class="template-head">
+        <span>运行时模板与预设</span>
+        <button class="template-close" id="template-close" type="button" aria-label="关闭模板配置">×</button>
+      </div>
+      <div class="template-body">
+        <section class="template-section">
+          <div class="template-section-title">一键情景预设</div>
+          <div class="template-presets">
+            <button class="preset-card" type="button" data-preset-id="editorial-zh">
+              <span class="preset-card-title">柔雾书页</span>
+              <span class="preset-card-desc">pastel · 书页 · 中文 · □</span>
+            </button>
+            <button class="preset-card" type="button" data-preset-id="latin-manuscript">
+              <span class="preset-card-title">拉丁手稿</span>
+              <span class="preset-card-desc">parchment · Latina · Q.E.D.</span>
+            </button>
+            <button class="preset-card" type="button" data-preset-id="academic-en">
+              <span class="preset-card-title">英式论文</span>
+              <span class="preset-card-desc">classic · 论文 · English · ∎</span>
+            </button>
+            <button class="preset-card" type="button" data-preset-id="modern-boxed">
+              <span class="preset-card-title">现代卡片</span>
+              <span class="preset-card-desc">pastel · 卡片 · 无衬线 · ■</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="template-section">
+          <div class="template-section-title">语义模板微调</div>
+          <div class="template-grid">
+            <div class="template-field">
+              <span class="template-label">数学环境语言</span>
+              <div class="appearance-seg" role="group" aria-label="数学环境语言">
+                <button class="seg-btn" type="button" data-tpl-locale="zh">中文</button>
+                <button class="seg-btn" type="button" data-tpl-locale="en">English</button>
+                <button class="seg-btn" type="button" data-tpl-locale="la">Latina</button>
+              </div>
+            </div>
+            <div class="template-field">
+              <label class="template-label" for="tpl-math-label">数学标签模板</label>
+              <input class="template-input" id="tpl-math-label" type="text" maxlength="48" placeholder="{label} {num}" autocomplete="off" />
+              <div class="template-hint">可用占位符：{label} {num}</div>
+            </div>
+            <div class="template-field">
+              <label class="template-label" for="tpl-math-title">数学标题模板</label>
+              <input class="template-input" id="tpl-math-title" type="text" maxlength="48" placeholder="留空则沿用外观面板的留白/中点/括号" autocomplete="off" />
+              <div class="template-hint">可用占位符：{title}，如 ({title}) 或 — {title}</div>
+            </div>
+            <div class="template-field">
+              <label class="template-label" for="tpl-callout-header">Callout 眉标模板</label>
+              <input class="template-input" id="tpl-callout-header" type="text" maxlength="48" placeholder="{label} · {title}" autocomplete="off" />
+              <div class="template-hint">可用占位符：{label} {title}</div>
+            </div>
+            <div class="template-field">
+              <label class="template-label" for="tpl-qed-symbol">证毕符</label>
+              <div class="template-qed-row">
+                <input class="template-input" id="tpl-qed-symbol" type="text" maxlength="48" placeholder="□" autocomplete="off" />
+                <div class="appearance-seg template-qed-quick" role="group" aria-label="快捷证毕符">
+                  <button class="seg-btn" type="button" data-tpl-qed="□">□</button>
+                  <button class="seg-btn" type="button" data-tpl-qed="∎">∎</button>
+                  <button class="seg-btn" type="button" data-tpl-qed="■">■</button>
+                  <button class="seg-btn" type="button" data-tpl-qed="Q.E.D.">Q.E.D.</button>
+                </div>
+              </div>
+            </div>
+            <div class="template-field">
+              <span class="template-label">时间线日期格式</span>
+              <div class="appearance-seg" role="group" aria-label="时间线日期格式">
+                <button class="seg-btn" type="button" data-tpl-date="iso">2026-01-29</button>
+                <button class="seg-btn" type="button" data-tpl-date="zh">中文</button>
+                <button class="seg-btn" type="button" data-tpl-date="dot">点分</button>
+                <button class="seg-btn" type="button" data-tpl-date="en">English</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="template-section template-io">
+          <div class="template-section-title">导出与导入</div>
+          <div class="template-actions">
+            <button class="template-action-btn" id="template-copy-json" type="button">复制 JSON</button>
+            <button class="template-action-btn" id="template-copy-config" type="button">复制 site.config.ts</button>
+            <button class="template-action-btn" id="template-import-toggle" type="button" aria-expanded="false">导入 JSON</button>
+            <button class="template-action-btn template-action-reset" id="template-reset" type="button">恢复默认</button>
+          </div>
+          <div class="template-import-box" id="template-import-box" hidden>
+            <textarea id="template-import-input" class="template-import-input" rows="4" placeholder="粘贴导出的预设 JSON…"></textarea>
+            <div class="template-import-bar">
+              <span id="template-import-error" class="template-import-error" role="alert"></span>
+              <button class="seg-btn active" id="template-import-apply" type="button">应用导入</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>`;
 
   const notesToggleHtml = page.hasInlineNotes
     ? `<button class="icon-btn" id="notes-toggle" type="button" aria-pressed="false" title="展开或折叠古籍夹注">夹注</button>`
@@ -290,7 +390,10 @@ export function renderPageHtml(opts: RenderPageOptions): string {
     ? `<link rel="icon" href="${escapeHtml(joinBase(base, "favicon.ico"))}" />`
     : `<link rel="icon" type="image/png" href="${escapeHtml(joinBase(base, "assets/favicon.png"))}" />`;
 
-  const antiFoucScript = `<script>(()=>{try{var d=document.documentElement,m=localStorage.getItem("folia-mode")||localStorage.getItem("hoshino-mode");d.dataset.mode=m==="dark"||m==="light"?m:(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");d.dataset.theme=d.dataset.pageTheme||localStorage.getItem("folia-theme")||localStorage.getItem("hoshino-theme")||d.dataset.defaultTheme||"pastel";d.dataset.surface=localStorage.getItem("folia-surface")||d.dataset.defaultSurface||"editorial";d.dataset.font=d.dataset.pageFont||localStorage.getItem("folia-font")||d.dataset.defaultFont||"serif";d.dataset.scale=localStorage.getItem("folia-scale")||d.dataset.defaultScale||"normal";d.dataset.mathTitle=localStorage.getItem("folia-math-title")||d.dataset.defaultMathTitle||"plain";}catch{}})();</script>`;
+  const safeDefaultTemplatesJson = JSON.stringify(appDefaults.templates).replace(/</g, "\\u003c");
+  const defaultTemplatesScript = `<script id="folia-default-templates" type="application/json">${safeDefaultTemplatesJson}</script>`;
+
+  const antiFoucScript = `<script>(()=>{try{var d=document.documentElement,m=localStorage.getItem("folia-mode")||localStorage.getItem("hoshino-mode");d.dataset.mode=m==="dark"||m==="light"?m:(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");d.dataset.theme=d.dataset.pageTheme||localStorage.getItem("folia-theme")||localStorage.getItem("hoshino-theme")||d.dataset.defaultTheme||"pastel";d.dataset.surface=localStorage.getItem("folia-surface")||d.dataset.defaultSurface||"editorial";d.dataset.font=d.dataset.pageFont||localStorage.getItem("folia-font")||d.dataset.defaultFont||"serif";d.dataset.scale=localStorage.getItem("folia-scale")||d.dataset.defaultScale||"normal";d.dataset.mathTitle=localStorage.getItem("folia-math-title")||d.dataset.defaultMathTitle||"plain";var rt=localStorage.getItem("folia-templates");if(rt){var tp=JSON.parse(rt);if(tp&&typeof tp.mathTitle==="string"&&tp.mathTitle.trim())d.dataset.mathTitle="custom";}}catch{}})();</script>`;
 
   const customCalloutsStyle = buildCustomCalloutsStyle(site.callouts);
 
@@ -306,6 +409,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
   <title>${escapeHtml(pageTitle)}</title>
   <meta name="description" content="${escapeHtml(description)}" />
   ${faviconLink}
+  ${defaultTemplatesScript}
   ${antiFoucScript}
   <link rel="stylesheet" href="${escapeHtml(joinBase(base, "assets/katex/katex.min.css"))}" />
   ${customFontsLink}
@@ -373,6 +477,8 @@ export function renderPageHtml(opts: RenderPageOptions): string {
       <div class="search-results" id="search-results"></div>
     </div>
   </div>
+
+  ${templateStudioModalHtml}
 
   <script src="${escapeHtml(joinBase(base, "assets/client.js"))}" defer></script>
   ${liveReloadScript}

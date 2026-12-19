@@ -11,6 +11,8 @@ export interface ComponentMeta {
   date?: string;
   /** Computed display label for numbered/unnumbered environments (e.g. "定理 1") */
   numberedLabel?: string;
+  /** Numeric index for numbered math environments */
+  envNumber?: number;
 }
 
 export interface ComponentDefinition {
@@ -157,10 +159,14 @@ function renderCalloutOpen(
     : meta.flags.has("left")
       ? " callout-accent-left"
       : "";
+  const dataAttrs =
+    ` data-callout-kind="${escapeHtml(classSuffix)}"` +
+    ` data-callout-label="${escapeHtml(label)}"` +
+    (meta.title ? ` data-callout-title="${escapeHtml(meta.title)}"` : "");
   if (meta.flags.has("collapsed")) {
-    return `<details class="callout callout-${classSuffix}${customClass}${accentClass}"${idAttr}><summary class="callout-header"><span class="callout-badge">${escapeHtml(tagText)}</span><span class="callout-chevron" aria-hidden="true"></span></summary><div class="callout-body">\n`;
+    return `<details class="callout callout-${classSuffix}${customClass}${accentClass}"${idAttr}${dataAttrs}><summary class="callout-header"><span class="callout-badge">${escapeHtml(tagText)}</span><span class="callout-chevron" aria-hidden="true"></span></summary><div class="callout-body">\n`;
   }
-  return `<aside class="callout callout-${classSuffix}${customClass}${accentClass}"${idAttr}><div class="callout-header"><span class="callout-badge">${escapeHtml(tagText)}</span></div><div class="callout-body">\n`;
+  return `<aside class="callout callout-${classSuffix}${customClass}${accentClass}"${idAttr}${dataAttrs}><div class="callout-header"><span class="callout-badge">${escapeHtml(tagText)}</span></div><div class="callout-body">\n`;
 }
 
 function renderCalloutClose(meta: ComponentMeta): string {
@@ -206,13 +212,21 @@ export const componentRegistry: ComponentDefinition[] = [
       const autoId =
         meta.id ?? (meta.date ? `t-${meta.date.replace(/[^0-9a-zA-Z]/g, "")}` : undefined);
       const idAttr = autoId ? ` id="${escapeHtml(autoId)}"` : "";
+      let dateDataAttr = "";
+      if (meta.date) {
+        const dm = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(meta.date);
+        if (dm) {
+          const iso = `${dm[1]}-${dm[2].padStart(2, "0")}-${dm[3].padStart(2, "0")}`;
+          dateDataAttr = ` data-date="${iso}" data-month="${iso.slice(0, 7)}"`;
+        }
+      }
       const dateHtml = meta.date
         ? `<span class="timeline-date-pill">${escapeHtml(meta.date)}</span>`
         : "";
       const titleHtml = meta.title
         ? `<span class="timeline-item-title">${escapeHtml(meta.title)}</span>`
         : "";
-      return `<article class="timeline-entry"${idAttr}><div class="timeline-dot" aria-hidden="true"></div><div class="timeline-card"><header class="timeline-entry-head">${dateHtml}${titleHtml}</header><div class="timeline-entry-body">\n`;
+      return `<article class="timeline-entry"${idAttr}${dateDataAttr}><div class="timeline-dot" aria-hidden="true"></div><div class="timeline-card"><header class="timeline-entry-head">${dateHtml}${titleHtml}</header><div class="timeline-entry-body">\n`;
     },
     renderClose() {
       return `</div></div></article>\n`;
@@ -343,12 +357,14 @@ export function registerComponentsPlugin(
     localMap.set(kind, {
       prepare(meta, excerpt) {
         let numberedLabel = cfg.label;
+        let envNumber: number | undefined;
         if (cfg.numbered) {
           const nextNum = (mathCounters.get(kind) ?? 0) + 1;
           mathCounters.set(kind, nextNum);
+          envNumber = nextNum;
           numberedLabel = `${cfg.label} ${nextNum}`;
         }
-        const preparedMeta: ComponentMeta = { ...meta, numberedLabel };
+        const preparedMeta: ComponentMeta = { ...meta, numberedLabel, envNumber };
         if (meta.id && onRegisterAnchor) {
           onRegisterAnchor({
             id: meta.id,
@@ -362,16 +378,21 @@ export function registerComponentsPlugin(
       renderOpen(meta) {
         const numberedLabel = meta.numberedLabel ?? cfg.label;
         const idAttr = meta.id ? ` id="${escapeHtml(meta.id)}"` : "";
+        const dataAttrs =
+          ` data-env-kind="${escapeHtml(kind)}"` +
+          ` data-env-label="${escapeHtml(cfg.label)}"` +
+          (meta.envNumber !== undefined ? ` data-env-num="${meta.envNumber}"` : "") +
+          (meta.title ? ` data-env-title="${escapeHtml(meta.title)}"` : "");
         const titleSpan = meta.title
           ? `<span class="math-env-title">${escapeHtml(meta.title)}</span>`
           : "";
         if (meta.flags.has("collapsed")) {
-          return `<details class="math-env math-env-${kind}"${idAttr}><summary class="math-env-head"><span class="math-env-label">${escapeHtml(numberedLabel)}</span>${titleSpan}<span class="callout-chevron" aria-hidden="true"></span></summary><div class="math-env-body">\n`;
+          return `<details class="math-env math-env-${kind}"${idAttr}${dataAttrs}><summary class="math-env-head"><span class="math-env-label">${escapeHtml(numberedLabel)}</span>${titleSpan}<span class="callout-chevron" aria-hidden="true"></span></summary><div class="math-env-body">\n`;
         }
         const anchorLink = meta.id
           ? `<a class="heading-anchor" href="#${escapeHtml(meta.id)}" aria-label="锚点链接">#</a>`
           : "";
-        return `<section class="math-env math-env-${kind}"${idAttr}><div class="math-env-head"><span class="math-env-label">${escapeHtml(numberedLabel)}</span>${titleSpan}${anchorLink}</div><div class="math-env-body">\n`;
+        return `<section class="math-env math-env-${kind}"${idAttr}${dataAttrs}><div class="math-env-head"><span class="math-env-label">${escapeHtml(numberedLabel)}</span>${titleSpan}${anchorLink}</div><div class="math-env-body">\n`;
       },
       renderClose(meta) {
         const qed = isProof ? '<span class="math-env-qed" aria-hidden="true">□</span>' : "";

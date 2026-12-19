@@ -10,7 +10,7 @@
 
 ## Highlights
 
-- **Fluid responsive typography & runtime appearance templates**: three built-in light/dark color palettes (`pastel`, `classic`, `parchment`), live runtime switching between `editorial` / `boxed` / `paper` surface presets, serif/sans font, reading scale, and math-title style (`plain` / `dot` / `paren`), plus upright CJK Kaiti italics (`font-synthesis-style: none` + optional LXGW WenKai subsetting) and anti-FOUC restoration before first paint.
+- **Fluid responsive typography & Runtime Template Studio**: three built-in light/dark palettes (`pastel`, `classic`, `parchment`), live surface presets (`editorial` / `boxed` / `paper`), serif/sans font, reading scale, and math-title styles (`plain` / `dot` / `paren`), plus a built-in **Template Studio** modal with `zh`/`en`/`la` math locales, custom math/callout header, timeline date & QED templates, 4 one-click style presets, JSON / `site.config.ts` export/import, upright CJK Kaiti italics (`font-synthesis-style: none` + optional LXGW WenKai subsetting), and anti-FOUC restoration before first paint.
 - **Three-tier reusable KaTeX macros**: global `macros.ts` → directory `_macros.yaml` → per-page YAML frontmatter `macros`, pre-rendered at build time with self-hosted KaTeX fonts and click-to-copy LaTeX source.
 - **Numbered academic math environments**: built-in `theorem`, `lemma`, `proposition`, `corollary`, `definition`, `remark`, `example`, and `proof` containers with automatic per-page numbering, optional `collapsed` folding, and `#id` cross-references.
 - **Extensible callouts & fenced widgets**:
@@ -51,6 +51,20 @@ Override defaults cleanly in your notes repo's `site.config.ts` and `macros.ts`:
 export default {
   title: "My Research Notes",
   defaultTheme: "pastel",
+  appearance: {
+    surface: "editorial", // "editorial" | "boxed" | "paper"
+    font: "serif",        // "serif" | "sans"
+    scale: "normal",      // "compact" | "normal" | "relaxed"
+    mathTitle: "plain",   // "plain" | "dot" | "paren"
+    templates: {
+      mathLocale: "zh",   // "zh" | "en" | "la"
+      mathLabel: "{label} {num}",
+      mathTitle: "",
+      calloutHeader: "{label} · {title}",
+      qedSymbol: "□",
+      dateFormat: "iso",  // "iso" | "zh" | "dot" | "en"
+    },
+  },
   callouts: {
     insight: {
       label: "Insight",

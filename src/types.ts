@@ -4,6 +4,23 @@ export type SurfacePreset = "editorial" | "boxed" | "paper";
 export type FontPreset = "serif" | "sans";
 export type TextScalePreset = "compact" | "normal" | "relaxed";
 export type MathTitlePreset = "plain" | "dot" | "paren";
+export type MathLocale = "zh" | "en" | "la";
+export type DateFormatPreset = "iso" | "zh" | "dot" | "en";
+
+export interface RuntimeTemplateConfig {
+  /** Language for math environment labels: "zh" | "en" | "la" */
+  mathLocale?: MathLocale;
+  /** Label template for math environments, e.g. "{label} {num}" or "{label} {num}." */
+  mathLabel?: string;
+  /** Optional custom title template, e.g. "({title})" or "— {title}". Empty defers to mathTitle preset. */
+  mathTitle?: string;
+  /** Header template for callouts, e.g. "{label} · {title}" */
+  calloutHeader?: string;
+  /** Proof terminator symbol, e.g. "□" | "∎" | "■" | "Q.E.D." */
+  qedSymbol?: string;
+  /** Timeline date display format: "iso" | "zh" | "dot" | "en" */
+  dateFormat?: DateFormatPreset;
+}
 
 export interface AppearanceDefaults {
   /** Card & block presentation template: "editorial" | "boxed" | "paper" */
@@ -14,6 +31,16 @@ export interface AppearanceDefaults {
   scale?: TextScalePreset;
   /** Math environment title formatting: "plain" | "dot" | "paren" */
   mathTitle?: MathTitlePreset;
+  /** Runtime semantic template defaults for math environments, callouts, and timeline dates */
+  templates?: RuntimeTemplateConfig;
+}
+
+export interface ResolvedAppearanceConfig {
+  surface: SurfacePreset;
+  font: FontPreset;
+  scale: TextScalePreset;
+  mathTitle: MathTitlePreset;
+  templates: Required<RuntimeTemplateConfig>;
 }
 
 export interface ThemeOption {
@@ -58,7 +85,7 @@ export interface SiteConfig {
   defaultTheme: string;
   themes: ThemeOption[];
   /** Default runtime appearance & layout template preferences */
-  appearance: Required<AppearanceDefaults>;
+  appearance: ResolvedAppearanceConfig;
   contentDir: string;
   publicDir: string;
   outDir: string;

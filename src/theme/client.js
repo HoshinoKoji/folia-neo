@@ -180,19 +180,389 @@
   };
 
   const applyMathTitle = (mathTitleId) => {
-    root.dataset.mathTitle = mathTitleId;
+    currentMathTitlePreset = mathTitleId;
+    const hasCustomTitle = Boolean(currentTemplates.mathTitle.trim());
+    root.dataset.mathTitle = hasCustomTitle ? "custom" : mathTitleId;
     document.querySelectorAll("[data-math-title-option]").forEach((el) => {
-      const active = el.dataset.mathTitleOption === mathTitleId;
+      const active = !hasCustomTitle && el.dataset.mathTitleOption === mathTitleId;
       el.classList.toggle("active", active);
       el.setAttribute("aria-pressed", active ? "true" : "false");
     });
+  };
+
+  // 2b. Runtime Semantic Template Engine & Template Studio
+  const FALLBACK_TEMPLATES = {
+    mathLocale: "zh",
+    mathLabel: "{label} {num}",
+    mathTitle: "",
+    calloutHeader: "{label} · {title}",
+    qedSymbol: "□",
+    dateFormat: "iso",
+  };
+
+  const VALID_MODES = new Set(["light", "dark"]);
+  const VALID_SURFACES = new Set(["editorial", "boxed", "paper"]);
+  const VALID_FONTS = new Set(["serif", "sans"]);
+  const VALID_SCALES = new Set(["compact", "normal", "relaxed"]);
+  const VALID_MATH_TITLES = new Set(["plain", "dot", "paren"]);
+  const VALID_MATH_LOCALES = new Set(["zh", "en", "la"]);
+  const VALID_DATE_FORMATS = new Set(["iso", "zh", "dot", "en"]);
+  const MAX_TPL_LEN = 48;
+
+  const validThemes = new Set(
+    Array.from(document.querySelectorAll("[data-theme-option]"))
+      .map((el) => el.dataset.themeOption)
+      .filter(Boolean),
+  );
+  if (validThemes.size === 0) {
+    validThemes.add("pastel");
+    validThemes.add("classic");
+    validThemes.add("parchment");
+  }
+  validThemes.add(defaultTheme);
+
+  const MATH_LOCALE_LABELS = {
+    zh: {
+      theorem: "定理",
+      lemma: "引理",
+      proposition: "命题",
+      corollary: "推论",
+      definition: "定义",
+      remark: "注记",
+      example: "例",
+      proof: "证明",
+    },
+    en: {
+      theorem: "Theorem",
+      lemma: "Lemma",
+      proposition: "Proposition",
+      corollary: "Corollary",
+      definition: "Definition",
+      remark: "Remark",
+      example: "Example",
+      proof: "Proof",
+    },
+    la: {
+      theorem: "Theorema",
+      lemma: "Lemma",
+      proposition: "Propositio",
+      corollary: "Corollarium",
+      definition: "Definitio",
+      remark: "Nota",
+      example: "Exemplum",
+      proof: "Demonstratio",
+    },
+  };
+
+  const MONTHS_EN = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  ];
+
+  const TEMPLATE_PRESETS = {
+    "editorial-zh": {
+      label: "柔雾书页",
+      theme: "pastel",
+      surface: "editorial",
+      font: "serif",
+      scale: "normal",
+      mathTitle: "plain",
+      templates: {
+        mathLocale: "zh",
+        mathLabel: "{label} {num}",
+        mathTitle: "",
+        calloutHeader: "{label} · {title}",
+        qedSymbol: "□",
+        dateFormat: "iso",
+      },
+    },
+    "latin-manuscript": {
+      label: "拉丁手稿",
+      theme: "parchment",
+      surface: "editorial",
+      font: "serif",
+      scale: "relaxed",
+      mathTitle: "paren",
+      templates: {
+        mathLocale: "la",
+        mathLabel: "{label} {num}.",
+        mathTitle: "({title})",
+        calloutHeader: "{label} — {title}",
+        qedSymbol: "Q.E.D.",
+        dateFormat: "dot",
+      },
+    },
+    "academic-en": {
+      label: "英式论文",
+      theme: "classic",
+      surface: "paper",
+      font: "serif",
+      scale: "normal",
+      mathTitle: "paren",
+      templates: {
+        mathLocale: "en",
+        mathLabel: "{label} {num}.",
+        mathTitle: "({title})",
+        calloutHeader: "{label}: {title}",
+        qedSymbol: "∎",
+        dateFormat: "en",
+      },
+    },
+    "modern-boxed": {
+      label: "现代卡片",
+      theme: "pastel",
+      surface: "boxed",
+      font: "sans",
+      scale: "normal",
+      mathTitle: "dot",
+      templates: {
+        mathLocale: "zh",
+        mathLabel: "{label} {num}",
+        mathTitle: "",
+        calloutHeader: "{label} · {title}",
+        qedSymbol: "■",
+        dateFormat: "zh",
+      },
+    },
+  };
+
+  const sanitizeTemplates = (raw, base) => {
+    const out = { ...base };
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    if (typeof raw.mathLocale === "string" && VALID_MATH_LOCALES.has(raw.mathLocale)) {
+      out.mathLocale = raw.mathLocale;
+    }
+    if (typeof raw.mathLabel === "string" && raw.mathLabel.length <= MAX_TPL_LEN) {
+      out.mathLabel = raw.mathLabel;
+    }
+    if (typeof raw.mathTitle === "string" && raw.mathTitle.length <= MAX_TPL_LEN) {
+      out.mathTitle = raw.mathTitle;
+    }
+    if (typeof raw.calloutHeader === "string" && raw.calloutHeader.length <= MAX_TPL_LEN) {
+      out.calloutHeader = raw.calloutHeader;
+    }
+    if (typeof raw.qedSymbol === "string" && raw.qedSymbol.length <= MAX_TPL_LEN) {
+      out.qedSymbol = raw.qedSymbol;
+    }
+    if (typeof raw.dateFormat === "string" && VALID_DATE_FORMATS.has(raw.dateFormat)) {
+      out.dateFormat = raw.dateFormat;
+    }
+    return out;
+  };
+
+  const readDefaultTemplates = () => {
+    const el = document.getElementById("folia-default-templates");
+    if (!el || !el.textContent) return { ...FALLBACK_TEMPLATES };
+    try {
+      return sanitizeTemplates(JSON.parse(el.textContent), FALLBACK_TEMPLATES);
+    } catch {
+      return { ...FALLBACK_TEMPLATES };
+    }
+  };
+
+  const defaultTemplates = readDefaultTemplates();
+
+  const loadSavedTemplates = () => {
+    const raw = readPref("folia-templates");
+    if (!raw) return { ...defaultTemplates };
+    try {
+      return sanitizeTemplates(JSON.parse(raw), defaultTemplates);
+    } catch {
+      return { ...defaultTemplates };
+    }
+  };
+
+  const saveTemplates = (tpl) => {
+    writePref("folia-templates", JSON.stringify(tpl));
+  };
+
+  const savedMathTitle = readPref("folia-math-title");
+  let currentMathTitlePreset =
+    savedMathTitle && VALID_MATH_TITLES.has(savedMathTitle) ? savedMathTitle : defaultMathTitle;
+  let currentTemplates = loadSavedTemplates();
+
+  const formatMathLabel = (tpl, label, num) => {
+    const pattern = tpl && tpl.trim() ? tpl : "{label} {num}";
+    const safeLabel = String(label || "");
+    const safeNum = String(num || "").trim();
+    if (safeNum) {
+      return pattern
+        .replace(/\{label\}/g, safeLabel)
+        .replace(/\{num\}/g, safeNum)
+        .replace(/\s{2,}/g, " ")
+        .trim();
+    }
+    return pattern
+      .replace(/\{label\}/g, safeLabel)
+      .replace(/\{num\}/g, "")
+      .replace(/\s{2,}/g, " ")
+      .replace(/\s+([.,;:!?。，；：)\]）】])/g, "$1")
+      .trim();
+  };
+
+  const formatCalloutHeader = (tpl, label, title) => {
+    const safeLabel = String(label || "").trim();
+    const safeTitle = String(title || "").trim();
+    if (!safeTitle) return safeLabel;
+    const pattern = tpl && tpl.trim() ? tpl : "{label} · {title}";
+    return pattern
+      .replace(/\{label\}/g, safeLabel)
+      .replace(/\{title\}/g, safeTitle)
+      .replace(/\s{2,}/g, " ")
+      .trim();
+  };
+
+  const formatTimelineDate = (iso, fmt) => {
+    const raw = String(iso || "").trim();
+    const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(raw);
+    if (!match) return raw;
+    const y = match[1];
+    const mNum = Number(match[2]);
+    const dNum = Number(match[3]);
+    if (mNum < 1 || mNum > 12 || dNum < 1 || dNum > 31) return raw;
+    const m = String(mNum).padStart(2, "0");
+    const d = String(dNum).padStart(2, "0");
+    if (fmt === "zh") return `${y}年${mNum}月${dNum}日`;
+    if (fmt === "dot") return `${y}.${m}.${d}`;
+    if (fmt === "en") return `${MONTHS_EN[mNum - 1]} ${dNum}, ${y}`;
+    return `${y}-${m}-${d}`;
+  };
+
+  const templateBackdrop = document.getElementById("template-backdrop");
+  const tplMathLabelInput = document.getElementById("tpl-math-label");
+  const tplMathTitleInput = document.getElementById("tpl-math-title");
+  const tplCalloutHeaderInput = document.getElementById("tpl-callout-header");
+  const tplQedSymbolInput = document.getElementById("tpl-qed-symbol");
+  const tplImportToggle = document.getElementById("template-import-toggle");
+  const tplImportBox = document.getElementById("template-import-box");
+  const tplImportInput = document.getElementById("template-import-input");
+  const tplImportError = document.getElementById("template-import-error");
+
+  const syncActivePreset = () => {
+    const curTheme = root.dataset.theme || defaultTheme;
+    const curSurface = root.dataset.surface || defaultSurface;
+    const curFont = root.dataset.font || defaultFont;
+    const curScale = root.dataset.scale || defaultScale;
+    document.querySelectorAll("[data-preset-id]").forEach((btn) => {
+      const id = btn.dataset.presetId;
+      const p = id ? TEMPLATE_PRESETS[id] : null;
+      const matched = Boolean(
+        p &&
+          curTheme === p.theme &&
+          curSurface === p.surface &&
+          curFont === p.font &&
+          curScale === p.scale &&
+          currentMathTitlePreset === p.mathTitle &&
+          currentTemplates.mathLocale === p.templates.mathLocale &&
+          currentTemplates.mathLabel === p.templates.mathLabel &&
+          currentTemplates.mathTitle === p.templates.mathTitle &&
+          currentTemplates.calloutHeader === p.templates.calloutHeader &&
+          currentTemplates.qedSymbol === p.templates.qedSymbol &&
+          currentTemplates.dateFormat === p.templates.dateFormat,
+      );
+      btn.classList.toggle("active", matched);
+      btn.setAttribute("aria-pressed", matched ? "true" : "false");
+    });
+  };
+
+  const syncTemplateControls = (tpl) => {
+    document.querySelectorAll("[data-tpl-locale]").forEach((el) => {
+      const active = el.dataset.tplLocale === tpl.mathLocale;
+      el.classList.toggle("active", active);
+      el.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+
+    if (tplMathLabelInput instanceof HTMLInputElement && tplMathLabelInput.value !== tpl.mathLabel) {
+      tplMathLabelInput.value = tpl.mathLabel;
+    }
+    if (tplMathTitleInput instanceof HTMLInputElement && tplMathTitleInput.value !== tpl.mathTitle) {
+      tplMathTitleInput.value = tpl.mathTitle;
+    }
+    if (
+      tplCalloutHeaderInput instanceof HTMLInputElement &&
+      tplCalloutHeaderInput.value !== tpl.calloutHeader
+    ) {
+      tplCalloutHeaderInput.value = tpl.calloutHeader;
+    }
+    if (tplQedSymbolInput instanceof HTMLInputElement && tplQedSymbolInput.value !== tpl.qedSymbol) {
+      tplQedSymbolInput.value = tpl.qedSymbol;
+    }
+
+    document.querySelectorAll("[data-tpl-qed]").forEach((el) => {
+      const active = el.dataset.tplQed === tpl.qedSymbol;
+      el.classList.toggle("active", active);
+      el.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+
+    document.querySelectorAll("[data-tpl-date]").forEach((el) => {
+      const active = el.dataset.tplDate === tpl.dateFormat;
+      el.classList.toggle("active", active);
+      el.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+
+    syncActivePreset();
+  };
+
+  const applyTemplates = (tpl) => {
+    currentTemplates = sanitizeTemplates(tpl, defaultTemplates);
+    const localeMap = MATH_LOCALE_LABELS[currentTemplates.mathLocale] || MATH_LOCALE_LABELS.zh;
+    const customTitlePattern = currentTemplates.mathTitle.trim();
+
+    document.querySelectorAll(".math-env[data-env-kind]").forEach((el) => {
+      const kind = el.dataset.envKind || "";
+      const locLabel = localeMap[kind] || el.dataset.envLabel || kind;
+      const envNum = el.dataset.envNum || "";
+      const labelEl = el.querySelector(
+        ":scope > .math-env-head > .math-env-label, :scope > .math-env-header > .math-env-label",
+      );
+      if (labelEl) {
+        labelEl.textContent = formatMathLabel(currentTemplates.mathLabel, locLabel, envNum);
+      }
+
+      const rawTitle = el.dataset.envTitle || "";
+      const titleEl = el.querySelector(
+        ":scope > .math-env-head > .math-env-title, :scope > .math-env-header > .math-env-title",
+      );
+      if (titleEl && rawTitle) {
+        titleEl.textContent = customTitlePattern
+          ? customTitlePattern.replace(/\{title\}/g, rawTitle)
+          : rawTitle;
+      }
+
+      const qedEl = el.querySelector(":scope > .math-env-body > .math-env-qed");
+      if (qedEl) {
+        qedEl.textContent = currentTemplates.qedSymbol.trim() || "□";
+      }
+    });
+
+    applyMathTitle(currentMathTitlePreset);
+
+    document.querySelectorAll(".callout[data-callout-label]").forEach((el) => {
+      const badgeEl = el.querySelector(":scope > .callout-header > .callout-badge");
+      if (!badgeEl) return;
+      badgeEl.textContent = formatCalloutHeader(
+        currentTemplates.calloutHeader,
+        el.dataset.calloutLabel || "",
+        el.dataset.calloutTitle || "",
+      );
+    });
+
+    document.querySelectorAll(".timeline-entry[data-date]").forEach((el) => {
+      const pillEl = el.querySelector(
+        ":scope > .timeline-card > .timeline-entry-head > .timeline-date-pill",
+      );
+      if (!pillEl) return;
+      pillEl.textContent = formatTimelineDate(el.dataset.date || "", currentTemplates.dateFormat);
+    });
+
+    syncTemplateControls(currentTemplates);
   };
 
   applyTheme(pageTheme || readPref("folia-theme", "hoshino-theme") || defaultTheme);
   applySurface(readPref("folia-surface") || defaultSurface);
   applyFont(pageFont || readPref("folia-font") || defaultFont);
   applyScale(readPref("folia-scale") || defaultScale);
-  applyMathTitle(readPref("folia-math-title") || defaultMathTitle);
+  applyTemplates(currentTemplates);
 
   themeBtn?.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -209,6 +579,7 @@
       if (!id) return;
       writePref("folia-theme", id);
       applyTheme(id);
+      syncActivePreset();
     });
   });
 
@@ -218,6 +589,7 @@
       if (!id) return;
       writePref("folia-surface", id);
       applySurface(id);
+      syncActivePreset();
     });
   });
 
@@ -227,6 +599,7 @@
       if (!id) return;
       writePref("folia-font", id);
       applyFont(id);
+      syncActivePreset();
     });
   });
 
@@ -236,6 +609,7 @@
       if (!id) return;
       writePref("folia-scale", id);
       applyScale(id);
+      syncActivePreset();
     });
   });
 
@@ -244,23 +618,400 @@
       const id = btn.dataset.mathTitleOption;
       if (!id) return;
       writePref("folia-math-title", id);
+      currentTemplates = { ...currentTemplates, mathTitle: "" };
+      saveTemplates(currentTemplates);
       applyMathTitle(id);
+      applyTemplates(currentTemplates);
     });
   });
 
-  document.getElementById("appearance-reset")?.addEventListener("click", () => {
+  const resetAllAppearance = () => {
     removePref("folia-theme");
     removePref("hoshino-theme");
     removePref("folia-surface");
     removePref("folia-font");
     removePref("folia-scale");
     removePref("folia-math-title");
+    removePref("folia-templates");
+    currentMathTitlePreset = defaultMathTitle;
+    currentTemplates = { ...defaultTemplates };
     applyTheme(pageTheme || defaultTheme);
     applySurface(defaultSurface);
     applyFont(pageFont || defaultFont);
     applyScale(defaultScale);
-    applyMathTitle(defaultMathTitle);
-    showToast("已恢复默认外观");
+    applyTemplates(currentTemplates);
+    showToast("已恢复默认外观与模板");
+  };
+
+  document.getElementById("appearance-reset")?.addEventListener("click", resetAllAppearance);
+  document.getElementById("template-reset")?.addEventListener("click", resetAllAppearance);
+
+  const setImportBoxOpen = (open) => {
+    if (!tplImportBox) return;
+    tplImportBox.hidden = !open;
+    tplImportBox.classList.toggle("open", open);
+    tplImportToggle?.setAttribute("aria-expanded", open ? "true" : "false");
+    if (tplImportError) tplImportError.textContent = "";
+    if (open && tplImportInput instanceof HTMLTextAreaElement) {
+      tplImportInput.focus();
+    }
+  };
+
+  const openTemplateStudio = () => {
+    setAppearanceOpen(false);
+    if (!templateBackdrop) return;
+    syncTemplateControls(currentTemplates);
+    if (tplImportError) tplImportError.textContent = "";
+    templateBackdrop.classList.add("open");
+    document.getElementById("template-close")?.focus({ preventScroll: true });
+  };
+
+  const closeTemplateStudio = () => {
+    if (!templateBackdrop || !templateBackdrop.classList.contains("open")) return;
+    templateBackdrop.classList.remove("open");
+    setImportBoxOpen(false);
+  };
+
+  document.getElementById("template-studio-open")?.addEventListener("click", openTemplateStudio);
+  document.getElementById("template-close")?.addEventListener("click", closeTemplateStudio);
+  templateBackdrop?.addEventListener("click", (e) => {
+    if (e.target === templateBackdrop) closeTemplateStudio();
+  });
+
+  document.querySelectorAll("[data-preset-id]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.presetId;
+      const preset = id ? TEMPLATE_PRESETS[id] : null;
+      if (!preset) return;
+      writePref("folia-theme", preset.theme);
+      writePref("folia-surface", preset.surface);
+      writePref("folia-font", preset.font);
+      writePref("folia-scale", preset.scale);
+      writePref("folia-math-title", preset.mathTitle);
+      currentMathTitlePreset = preset.mathTitle;
+      currentTemplates = { ...preset.templates };
+      saveTemplates(currentTemplates);
+      applyTheme(preset.theme);
+      applySurface(preset.surface);
+      applyFont(preset.font);
+      applyScale(preset.scale);
+      applyTemplates(currentTemplates);
+      showToast(`已切换预设：${preset.label}`);
+    });
+  });
+
+  document.querySelectorAll("[data-tpl-locale]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const locale = btn.dataset.tplLocale;
+      if (!locale || !VALID_MATH_LOCALES.has(locale)) return;
+      currentTemplates = { ...currentTemplates, mathLocale: locale };
+      saveTemplates(currentTemplates);
+      applyTemplates(currentTemplates);
+    });
+  });
+
+  tplMathLabelInput?.addEventListener("input", () => {
+    if (!(tplMathLabelInput instanceof HTMLInputElement)) return;
+    currentTemplates = {
+      ...currentTemplates,
+      mathLabel: tplMathLabelInput.value.slice(0, MAX_TPL_LEN),
+    };
+    saveTemplates(currentTemplates);
+    applyTemplates(currentTemplates);
+  });
+
+  tplMathTitleInput?.addEventListener("input", () => {
+    if (!(tplMathTitleInput instanceof HTMLInputElement)) return;
+    currentTemplates = {
+      ...currentTemplates,
+      mathTitle: tplMathTitleInput.value.slice(0, MAX_TPL_LEN),
+    };
+    saveTemplates(currentTemplates);
+    applyTemplates(currentTemplates);
+  });
+
+  tplCalloutHeaderInput?.addEventListener("input", () => {
+    if (!(tplCalloutHeaderInput instanceof HTMLInputElement)) return;
+    currentTemplates = {
+      ...currentTemplates,
+      calloutHeader: tplCalloutHeaderInput.value.slice(0, MAX_TPL_LEN),
+    };
+    saveTemplates(currentTemplates);
+    applyTemplates(currentTemplates);
+  });
+
+  tplQedSymbolInput?.addEventListener("input", () => {
+    if (!(tplQedSymbolInput instanceof HTMLInputElement)) return;
+    currentTemplates = {
+      ...currentTemplates,
+      qedSymbol: tplQedSymbolInput.value.slice(0, MAX_TPL_LEN),
+    };
+    saveTemplates(currentTemplates);
+    applyTemplates(currentTemplates);
+  });
+
+  document.querySelectorAll("[data-tpl-qed]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sym = btn.dataset.tplQed;
+      if (!sym) return;
+      currentTemplates = { ...currentTemplates, qedSymbol: sym };
+      saveTemplates(currentTemplates);
+      applyTemplates(currentTemplates);
+    });
+  });
+
+  document.querySelectorAll("[data-tpl-date]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const fmt = btn.dataset.tplDate;
+      if (!fmt || !VALID_DATE_FORMATS.has(fmt)) return;
+      currentTemplates = { ...currentTemplates, dateFormat: fmt };
+      saveTemplates(currentTemplates);
+      applyTemplates(currentTemplates);
+    });
+  });
+
+  const buildExportPayload = () => ({
+    theme: root.dataset.theme || defaultTheme,
+    mode: root.dataset.mode === "dark" ? "dark" : "light",
+    appearance: {
+      surface: root.dataset.surface || defaultSurface,
+      font: root.dataset.font || defaultFont,
+      scale: root.dataset.scale || defaultScale,
+      mathTitle: currentMathTitlePreset,
+      templates: {
+        mathLocale: currentTemplates.mathLocale,
+        mathLabel: currentTemplates.mathLabel,
+        mathTitle: currentTemplates.mathTitle,
+        calloutHeader: currentTemplates.calloutHeader,
+        qedSymbol: currentTemplates.qedSymbol,
+        dateFormat: currentTemplates.dateFormat,
+      },
+    },
+  });
+
+  const buildSiteConfigSnippet = () => {
+    const p = buildExportPayload();
+    const t = p.appearance.templates;
+    const q = (v) => JSON.stringify(v);
+    return [
+      `defaultTheme: ${q(p.theme)},`,
+      `appearance: {`,
+      `  surface: ${q(p.appearance.surface)},`,
+      `  font: ${q(p.appearance.font)},`,
+      `  scale: ${q(p.appearance.scale)},`,
+      `  mathTitle: ${q(p.appearance.mathTitle)},`,
+      `  templates: {`,
+      `    mathLocale: ${q(t.mathLocale)},`,
+      `    mathLabel: ${q(t.mathLabel)},`,
+      `    mathTitle: ${q(t.mathTitle)},`,
+      `    calloutHeader: ${q(t.calloutHeader)},`,
+      `    qedSymbol: ${q(t.qedSymbol)},`,
+      `    dateFormat: ${q(t.dateFormat)},`,
+      `  },`,
+      `},`,
+    ].join("\n");
+  };
+
+  document.getElementById("template-copy-json")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const json = JSON.stringify(buildExportPayload(), null, 2);
+    if (await copyText(json)) {
+      if (btn instanceof HTMLButtonElement) flashCopyButton(btn);
+      showToast("已复制预设 JSON");
+    } else {
+      showToast("复制失败，请检查剪贴板权限");
+    }
+  });
+
+  document.getElementById("template-copy-config")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const snippet = buildSiteConfigSnippet();
+    if (await copyText(snippet)) {
+      if (btn instanceof HTMLButtonElement) flashCopyButton(btn);
+      showToast("已复制 site.config.ts 配置片段");
+    } else {
+      showToast("复制失败，请检查剪贴板权限");
+    }
+  });
+
+  tplImportToggle?.addEventListener("click", () => {
+    const isOpen = Boolean(tplImportBox && !tplImportBox.hidden);
+    setImportBoxOpen(!isOpen);
+  });
+
+  const showImportError = (msg) => {
+    if (tplImportError) tplImportError.textContent = msg;
+  };
+
+  const isPlainObject = (v) => Boolean(v && typeof v === "object" && !Array.isArray(v));
+
+  document.getElementById("template-import-apply")?.addEventListener("click", () => {
+    if (!(tplImportInput instanceof HTMLTextAreaElement)) return;
+    const raw = tplImportInput.value.trim();
+    if (!raw) {
+      showImportError("请先粘贴预设 JSON");
+      return;
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      showImportError("JSON 语法错误，请检查引号与括号");
+      return;
+    }
+
+    if (!isPlainObject(parsed)) {
+      showImportError("导入内容必须是 JSON 对象");
+      return;
+    }
+
+    if (parsed.appearance !== undefined && !isPlainObject(parsed.appearance)) {
+      showImportError("appearance 字段必须是对象");
+      return;
+    }
+
+    const appObj = parsed.appearance !== undefined ? parsed.appearance : parsed;
+    const next = {};
+    let recognizedCount = 0;
+
+    if (parsed.theme !== undefined) {
+      if (typeof parsed.theme !== "string" || !validThemes.has(parsed.theme)) {
+        showImportError("无效的色板 theme");
+        return;
+      }
+      next.theme = parsed.theme;
+      recognizedCount++;
+    }
+
+    if (parsed.mode !== undefined) {
+      if (typeof parsed.mode !== "string" || !VALID_MODES.has(parsed.mode)) {
+        showImportError("无效的明暗模式 mode（仅支持 light / dark）");
+        return;
+      }
+      next.mode = parsed.mode;
+      recognizedCount++;
+    }
+
+    if (appObj.surface !== undefined) {
+      if (typeof appObj.surface !== "string" || !VALID_SURFACES.has(appObj.surface)) {
+        showImportError("无效的版面模板 surface");
+        return;
+      }
+      next.surface = appObj.surface;
+      recognizedCount++;
+    }
+
+    if (appObj.font !== undefined) {
+      if (typeof appObj.font !== "string" || !VALID_FONTS.has(appObj.font)) {
+        showImportError("无效的正文字体 font");
+        return;
+      }
+      next.font = appObj.font;
+      recognizedCount++;
+    }
+
+    if (appObj.scale !== undefined) {
+      if (typeof appObj.scale !== "string" || !VALID_SCALES.has(appObj.scale)) {
+        showImportError("无效的排版舒展度 scale");
+        return;
+      }
+      next.scale = appObj.scale;
+      recognizedCount++;
+    }
+
+    if (appObj.mathTitle !== undefined) {
+      if (typeof appObj.mathTitle !== "string" || !VALID_MATH_TITLES.has(appObj.mathTitle)) {
+        showImportError("无效的定理标题样式 mathTitle");
+        return;
+      }
+      next.mathTitle = appObj.mathTitle;
+      recognizedCount++;
+    }
+
+    if (appObj.templates !== undefined) {
+      if (!isPlainObject(appObj.templates)) {
+        showImportError("templates 字段必须是对象");
+        return;
+      }
+      const rawTpl = appObj.templates;
+      const nextTpl = {};
+      if (rawTpl.mathLocale !== undefined) {
+        if (typeof rawTpl.mathLocale !== "string" || !VALID_MATH_LOCALES.has(rawTpl.mathLocale)) {
+          showImportError("无效的数学环境语言 mathLocale（支持 zh / en / la）");
+          return;
+        }
+        nextTpl.mathLocale = rawTpl.mathLocale;
+        recognizedCount++;
+      }
+      if (rawTpl.dateFormat !== undefined) {
+        if (typeof rawTpl.dateFormat !== "string" || !VALID_DATE_FORMATS.has(rawTpl.dateFormat)) {
+          showImportError("无效的日期格式 dateFormat（支持 iso / zh / dot / en）");
+          return;
+        }
+        nextTpl.dateFormat = rawTpl.dateFormat;
+        recognizedCount++;
+      }
+      for (const field of ["mathLabel", "mathTitle", "calloutHeader", "qedSymbol"]) {
+        if (rawTpl[field] !== undefined) {
+          if (typeof rawTpl[field] !== "string") {
+            showImportError(`模板字段 ${field} 必须是字符串`);
+            return;
+          }
+          if (rawTpl[field].length > MAX_TPL_LEN) {
+            showImportError(`模板字段 ${field} 长度不能超过 ${MAX_TPL_LEN} 个字符`);
+            return;
+          }
+          nextTpl[field] = rawTpl[field];
+          recognizedCount++;
+        }
+      }
+      next.templates = nextTpl;
+    }
+
+    if (recognizedCount === 0) {
+      showImportError("未找到可识别的外观或模板配置字段");
+      return;
+    }
+
+    if (next.mode) {
+      writePref("folia-mode", next.mode);
+      applyMode(next.mode);
+    }
+    if (next.theme) {
+      writePref("folia-theme", next.theme);
+      applyTheme(next.theme);
+    }
+    if (next.surface) {
+      writePref("folia-surface", next.surface);
+      applySurface(next.surface);
+    }
+    if (next.font) {
+      writePref("folia-font", next.font);
+      applyFont(next.font);
+    }
+    if (next.scale) {
+      writePref("folia-scale", next.scale);
+      applyScale(next.scale);
+    }
+    if (next.mathTitle) {
+      writePref("folia-math-title", next.mathTitle);
+      currentMathTitlePreset = next.mathTitle;
+      if (!next.templates || next.templates.mathTitle === undefined) {
+        currentTemplates = { ...currentTemplates, mathTitle: "" };
+      }
+    }
+    if (next.templates) {
+      currentTemplates = { ...currentTemplates, ...next.templates };
+    }
+    if (next.templates || next.mathTitle) {
+      saveTemplates(currentTemplates);
+    }
+
+    applyTemplates(currentTemplates);
+    tplImportInput.value = "";
+    setImportBoxOpen(false);
+    showToast("已导入并应用预设");
   });
 
   // 3. Mobile sidebar drawer
@@ -969,9 +1720,11 @@
 
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
+      closeTemplateStudio();
       openSearch();
     } else if (
       e.key === "/" &&
+      !templateBackdrop?.classList.contains("open") &&
       document.activeElement?.tagName !== "INPUT" &&
       document.activeElement?.tagName !== "TEXTAREA" &&
       document.activeElement?.tagName !== "SELECT" &&
@@ -983,6 +1736,7 @@
       closeLightbox();
       hidePopoverImmediate();
       closeSearch();
+      closeTemplateStudio();
       closeNav();
       setAppearanceOpen(false);
     }

@@ -112,6 +112,8 @@ describe("Markdown components, math environments, tables, tasks, and timeline", 
 
     expect(pass2.warnings).toHaveLength(0);
     expect(pass2.html).toContain('class="math-env math-env-definition" id="def-simplex"');
+    expect(pass2.html).toContain('data-env-kind="definition" data-env-label="定义" data-env-num="1" data-env-title="概率单纯形"');
+    expect(pass2.html).toContain('data-env-kind="theorem" data-env-label="定理" data-env-num="1" data-env-title="平移不变性"');
     expect(pass2.html).toContain(">定理 1</span>");
     expect(pass2.html).toContain(">定理 2</span>");
     expect(pass2.html).toContain('<details class="math-env math-env-proof"');
@@ -151,6 +153,7 @@ describe("Markdown components, math environments, tables, tasks, and timeline", 
     });
 
     expect(res.html).toContain("callout-gemini");
+    expect(res.html).toContain('data-callout-kind="gemini" data-callout-label="Gemini" data-callout-title="氖基米笔记"');
     expect(res.html).toContain("Gemini · 氖基米笔记");
     expect(res.html).toContain("callout-gpt");
     expect(res.html).toContain("callout-insight callout-custom");
@@ -321,6 +324,12 @@ describe("End-to-end site build", () => {
     font: "sans",
     scale: "relaxed",
     mathTitle: "dot",
+    templates: {
+      mathLocale: "la",
+      mathLabel: "{label} {num}.",
+      qedSymbol: "Q.E.D.",
+      dateFormat: "dot",
+    },
   },
 };\n`,
       "utf8",
@@ -350,5 +359,12 @@ describe("End-to-end site build", () => {
     expect(html).toContain('data-surface-option="paper"');
     expect(html).toContain('data-math-title-option="plain"');
     expect(html).toContain('id="appearance-reset"');
+    expect(html).toContain('id="template-studio-open"');
+    expect(html).toContain('id="template-backdrop"');
+    expect(html).toContain('data-preset-id="latin-manuscript"');
+    expect(html).toContain('id="template-copy-config"');
+    expect(html).toContain('id="folia-default-templates"');
+    expect(html).toContain('"mathLocale":"la"');
+    expect(html).toContain('"qedSymbol":"Q.E.D."');
   });
 });

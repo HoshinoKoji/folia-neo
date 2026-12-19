@@ -42,6 +42,14 @@ export const defaultSiteConfig: SiteConfig = {
     font: "serif",
     scale: "normal",
     mathTitle: "plain",
+    templates: {
+      mathLocale: "zh",
+      mathLabel: "{label} {num}",
+      mathTitle: "",
+      calloutHeader: "{label} · {title}",
+      qedSymbol: "□",
+      dateFormat: "iso",
+    },
   },
   contentDir: "content",
   publicDir: "public",
@@ -164,6 +172,26 @@ export async function loadSiteConfig(
       font: userCfg.appearance?.font ?? defaultSiteConfig.appearance.font,
       scale: userCfg.appearance?.scale ?? defaultSiteConfig.appearance.scale,
       mathTitle: userCfg.appearance?.mathTitle ?? defaultSiteConfig.appearance.mathTitle,
+      templates: {
+        mathLocale:
+          userCfg.appearance?.templates?.mathLocale ??
+          defaultSiteConfig.appearance.templates.mathLocale,
+        mathLabel:
+          userCfg.appearance?.templates?.mathLabel ??
+          defaultSiteConfig.appearance.templates.mathLabel,
+        mathTitle:
+          userCfg.appearance?.templates?.mathTitle ??
+          defaultSiteConfig.appearance.templates.mathTitle,
+        calloutHeader:
+          userCfg.appearance?.templates?.calloutHeader ??
+          defaultSiteConfig.appearance.templates.calloutHeader,
+        qedSymbol:
+          userCfg.appearance?.templates?.qedSymbol ??
+          defaultSiteConfig.appearance.templates.qedSymbol,
+        dateFormat:
+          userCfg.appearance?.templates?.dateFormat ??
+          defaultSiteConfig.appearance.templates.dateFormat,
+      },
     },
     mascot: mergedMascot,
     callouts: mergedCallouts,
