@@ -417,7 +417,7 @@ img {
 }
 
 .menu-btn {
-  display: none;
+  display: inline-flex;
 }
 
 .theme-picker {
@@ -3042,7 +3042,7 @@ body.lightbox-open {
 .wikilink-popover {
   position: fixed;
   z-index: 75;
-  width: min(330px, calc(100vw - 24px));
+  width: min(372px, calc(100vw - 24px));
   padding: 12px 14px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-strong);
@@ -3097,13 +3097,17 @@ body.lightbox-open {
 }
 
 .wikilink-popover-excerpt {
-  font-size: 0.81rem;
-  line-height: 1.52;
+  font-size: 0.82rem;
+  line-height: 1.58;
   color: var(--fg-muted);
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
+  max-height: 8.6em;
   overflow: hidden;
+  overflow-wrap: break-word;
+}
+
+.wikilink-popover-label .katex,
+.wikilink-popover-excerpt .katex {
+  font-size: 0.96em;
 }
 
 /* Runtime Math Environment Title Formatting (`data-math-title`) */
@@ -3372,6 +3376,27 @@ body.lightbox-open {
   inset: 0;
   z-index: 44;
   background: rgba(15, 20, 30, 0.36);
+}
+
+@media (min-width: 841px) {
+  [data-sidebar="collapsed"] .sidebar {
+    display: none;
+  }
+  [data-sidebar="collapsed"] .shell {
+    grid-template-columns: minmax(0, 1fr) var(--toc-w);
+  }
+  [data-sidebar="collapsed"] .shell.no-toc {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  [data-sidebar="collapsed"] #menu-toggle {
+    color: var(--primary-deep);
+  }
+}
+
+@media (min-width: 841px) and (max-width: 1180px) {
+  [data-sidebar="collapsed"] .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 1180px) {

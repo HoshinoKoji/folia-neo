@@ -432,7 +432,118 @@ function truncateExcerpt(text: string, maxLen = 180): string {
   return `${cleaned.slice(0, maxLen - 1).trimEnd()}…`;
 }
 
-function extractInlinePlainText(inlineTok: Token): string {
+function truncateExcerptPreservingMath(text: string, maxLen = 180): string {
+  const cleaned = text.replace(/\s+/g, " ").trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  let out = "";
+  let visible = 0;
+  let i = 0;
+  while (i < cleaned.length && visible < maxLen - 1) {
+    if (cleaned[i] === "$") {
+      let j = i + 1;
+      let found = -1;
+      while (j < cleaned.length) {
+        if (cleaned[j] === "\\") {
+          j += 2;
+          continue;
+        }
+        if (cleaned[j] === "$") {
+          found = j;
+          break;
+        }
+        j++;
+      }
+      if (found > i + 1) {
+        const token = cleaned.slice(i, found + 1);
+        const approxWeight = Math.max(2, Math.ceil((found - i - 1) * 0.65));
+        if (visible > 0 && visible + approxWeight > maxLen + 24) break;
+        out += token;
+        visible += approxWeight;
+        i = found + 1;
+        continue;
+      }
+    }
+    out += cleaned[i];
+    visible++;
+    i++;
+  }
+  const trimmed = out.trimEnd();
+  return i < cleaned.length ? `${trimmed}…` : trimmed;
+}
+
+/**
+ * Render an excerpt or label containing inline `$...$` math into safe HTML
+ * with build-time KaTeX (using the page's 3-tier macros). Returns `undefined`
+ * when no inline math is present so `link-previews.json` stays compact.
+ */
+export function renderInlineMathPreview(
+  source: string,
+  macros: Record<string, string>,
+): string | undefined {
+  if (!source || !source.includes("$")) return undefined;
+  let out = "";
+  let hasMath = false;
+  let i = 0;
+  const len = source.length;
+  while (i < len) {
+    if (source[i] === "$") {
+      let j = i + 1;
+      let found = -1;
+      while (j < len) {
+        if (source[j] === "\\") {
+          j += 2;
+          continue;
+        }
+        if (source[j] === "$") {
+          found = j;
+          break;
+        }
+        j++;
+      }
+      if (found > i + 1) {
+        const expr = source.slice(i + 1, found).trim();
+        if (expr) {
+          hasMath = true;
+          const prepared = injectInlineMathLineBreaks(expr);
+          let rendered: string;
+          try {
+            rendered = katex.renderToString(prepared, {
+              displayMode: false,
+              macros: { ...macros },
+              throwOnError: true,
+              strict: "ignore",
+              trust: true,
+            });
+          } catch {
+            rendered = katex.renderToString(expr, {
+              displayMode: false,
+              macros: { ...macros },
+              throwOnError: false,
+              strict: "ignore",
+              trust: true,
+            });
+          }
+          if (prepared !== expr) {
+            rendered = rendered.replace(
+              /<annotation encoding="application\/x-tex">[\s\S]*?<\/annotation>/,
+              () => `<annotation encoding="application/x-tex">${escapeHtml(expr)}</annotation>`,
+            );
+          }
+          out += rendered;
+          i = found + 1;
+          continue;
+        }
+      }
+    }
+    let next = source.indexOf("$", i + 1);
+    if (next === -1) next = len;
+    out += escapeHtml(source.slice(i, next));
+    i = next;
+  }
+  return hasMath ? out : undefined;
+}
+
+function extractInlinePlainText(inlineTok: Token, preserveMath = false): string {
   if (!inlineTok.children || inlineTok.children.length === 0) {
     return inlineTok.content
       .replace(/\{#[a-zA-Z0-9_-]+\}/g, "")
@@ -448,9 +559,11 @@ function extractInlinePlainText(inlineTok: Token): string {
       case "code_inline":
         parts.push(child.content);
         break;
-      case "math_inline":
-        parts.push(child.content.trim());
+      case "math_inline": {
+        const inner = child.content.trim();
+        if (inner) parts.push(preserveMath ? `$${inner}$` : inner);
         break;
+      }
       case "wikilink": {
         const pipeIdx = child.content.indexOf("|");
         const label =
@@ -477,7 +590,12 @@ function extractInlinePlainText(inlineTok: Token): string {
   return parts.join("").replace(/\s+/g, " ").trim();
 }
 
-function extractHeadingExcerpt(tokens: Token[], headingOpenIdx: number, maxLen = 180): string {
+function extractHeadingExcerpt(
+  tokens: Token[],
+  headingOpenIdx: number,
+  maxLen = 180,
+  preserveMath = false,
+): string {
   let j = headingOpenIdx + 1;
   while (j < tokens.length && tokens[j].type !== "heading_close") {
     j++;
@@ -490,7 +608,7 @@ function extractHeadingExcerpt(tokens: Token[], headingOpenIdx: number, maxLen =
   while (j < tokens.length && tokens[j].type !== "heading_open") {
     const tok = tokens[j];
     if (tok.type === "inline") {
-      const text = extractInlinePlainText(tok);
+      const text = extractInlinePlainText(tok, preserveMath);
       if (text) {
         parts.push(text);
         totalLen += text.length + 1;
@@ -498,15 +616,17 @@ function extractHeadingExcerpt(tokens: Token[], headingOpenIdx: number, maxLen =
     } else if (tok.type === "math_block") {
       const text = tok.content.replace(/\s+/g, " ").trim();
       if (text) {
-        parts.push(text);
+        parts.push(preserveMath ? `$${text}$` : text);
         totalLen += text.length + 1;
       }
     }
-    if (totalLen >= maxLen + 20) break;
+    if (totalLen >= maxLen + (preserveMath ? 80 : 20)) break;
     j++;
   }
 
-  return truncateExcerpt(parts.join(" "), maxLen);
+  return preserveMath
+    ? truncateExcerptPreservingMath(parts.join(" "), maxLen)
+    : truncateExcerpt(parts.join(" "), maxLen);
 }
 
 /**
@@ -731,14 +851,22 @@ export function renderMarkdown(
     customCallouts: options.customCallouts,
     onRegisterAnchor(anchor) {
       usedIds.add(anchor.id);
+      const labelHtml = options.collectOnly
+        ? undefined
+        : renderInlineMathPreview(anchor.label, options.macros);
+      const excerptHtml = options.collectOnly
+        ? undefined
+        : renderInlineMathPreview(anchor.excerptMath ?? anchor.excerpt, options.macros);
       anchors.push({
         id: anchor.id,
         pageSlug: options.pageSlug,
         pageUrl: options.pageUrl,
         pageTitle: options.pageTitle,
         label: anchor.label,
+        ...(labelHtml ? { labelHtml } : {}),
         kind: anchor.kind,
         excerpt: anchor.excerpt,
+        ...(excerptHtml ? { excerptHtml } : {}),
       });
     },
   });
@@ -877,7 +1005,16 @@ export function renderMarkdown(
         tok.meta = { headingId: primaryId, plainText, level };
 
         const displayLabel = dateInfo ? dateInfo.display : plainText;
-        const headingExcerpt = extractHeadingExcerpt(tokens, i, 180);
+        const headingLabelHtml = options.collectOnly
+          ? undefined
+          : renderInlineMathPreview(
+              dateInfo ? dateInfo.display : extractInlinePlainText(inlineTok, true),
+              options.macros,
+            );
+        const headingExcerpt = extractHeadingExcerpt(tokens, i, 180, false);
+        const headingExcerptHtml = options.collectOnly
+          ? undefined
+          : renderInlineMathPreview(extractHeadingExcerpt(tokens, i, 180, true), options.macros);
         toc.push({
           id: primaryId,
           text: plainText.replace(/^【|】$/g, ""),
@@ -891,8 +1028,10 @@ export function renderMarkdown(
           pageUrl: options.pageUrl,
           pageTitle: options.pageTitle,
           label: displayLabel,
+          ...(headingLabelHtml ? { labelHtml: headingLabelHtml } : {}),
           kind: "heading",
           excerpt: headingExcerpt,
+          ...(headingExcerptHtml ? { excerptHtml: headingExcerptHtml } : {}),
         });
 
         // Also register standardized date alias if customId differs from YYYYMMDD
@@ -905,6 +1044,7 @@ export function renderMarkdown(
             label: dateInfo.display,
             kind: "heading",
             excerpt: headingExcerpt,
+            ...(headingExcerptHtml ? { excerptHtml: headingExcerptHtml } : {}),
           });
         }
       }
@@ -912,8 +1052,12 @@ export function renderMarkdown(
       for (const child of tok.children) {
         if (child.type === "inline_anchor") {
           const anchorId = child.content;
-          const plainInline = extractInlinePlainText(tok);
+          const plainInline = extractInlinePlainText(tok, false);
+          const mathInline = extractInlinePlainText(tok, true);
           const cleanLabel = plainInline.slice(0, 48);
+          const excerptHtml = options.collectOnly
+            ? undefined
+            : renderInlineMathPreview(truncateExcerptPreservingMath(mathInline, 180), options.macros);
           anchors.push({
             id: anchorId,
             pageSlug: options.pageSlug,
@@ -922,6 +1066,7 @@ export function renderMarkdown(
             label: cleanLabel || anchorId,
             kind: "anchor",
             excerpt: truncateExcerpt(plainInline, 180),
+            ...(excerptHtml ? { excerptHtml } : {}),
           });
         }
       }

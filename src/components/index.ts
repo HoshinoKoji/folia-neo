@@ -26,6 +26,8 @@ export interface RegisteredBlockAnchor {
   label: string;
   kind: string;
   excerpt: string;
+  /** Excerpt with inline `$...$` math preserved for build-time KaTeX preview rendering */
+  excerptMath?: string;
 }
 
 export interface RegisterComponentsOptions {
@@ -36,7 +38,7 @@ export interface RegisterComponentsOptions {
 interface RuntimeComponentDefinition {
   renderOpen: (meta: ComponentMeta) => string;
   renderClose: (meta: ComponentMeta) => string;
-  prepare?: (meta: ComponentMeta, excerpt: string) => ComponentMeta;
+  prepare?: (meta: ComponentMeta, excerpt: string, excerptMath: string) => ComponentMeta;
 }
 
 function escapeHtml(str: string): string {
@@ -47,8 +49,48 @@ function escapeHtml(str: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function extractPlainExcerpt(lines: string[], maxLen = 180): string {
-  const cleaned = lines
+function truncateKeepingMath(src: string, maxLen = 180): string {
+  const cleaned = src.replace(/\s+/g, " ").trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  let out = "";
+  let visible = 0;
+  let i = 0;
+  const len = cleaned.length;
+  while (i < len && visible < maxLen - 1) {
+    if (cleaned[i] === "$") {
+      let j = i + 1;
+      let found = -1;
+      while (j < len) {
+        if (cleaned[j] === "\\") {
+          j += 2;
+          continue;
+        }
+        if (cleaned[j] === "$") {
+          found = j;
+          break;
+        }
+        j++;
+      }
+      if (found > i + 1) {
+        const token = cleaned.slice(i, found + 1);
+        const approxWeight = Math.max(2, Math.ceil((found - i - 1) * 0.65));
+        if (visible > 0 && visible + approxWeight > maxLen + 24) break;
+        out += token;
+        visible += approxWeight;
+        i = found + 1;
+        continue;
+      }
+    }
+    out += cleaned[i];
+    visible++;
+    i++;
+  }
+  const trimmed = out.trimEnd();
+  return i < len ? `${trimmed}…` : trimmed;
+}
+
+function stripContainerMarkdown(lines: string[]): string {
+  return lines
     .filter((line) => !/^\s*:{3,}/.test(line) && !/^\s*```/.test(line))
     .map((line) =>
       line
@@ -62,7 +104,11 @@ function extractPlainExcerpt(lines: string[], maxLen = 180): string {
     .replace(/\[\[#?([^\]]+)\]\]/g, "$1")
     .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/<[^>]+>/g, " ")
+    .replace(/<[^>]+>/g, " ");
+}
+
+function extractPlainExcerpt(lines: string[], maxLen = 180): string {
+  const cleaned = stripContainerMarkdown(lines)
     .replace(/\$\$([\s\S]*?)\$\$/g, "$1")
     .replace(/\$([^$\n]+)\$/g, "$1")
     .replace(/\*\*|__|~~|`/g, "")
@@ -72,6 +118,49 @@ function extractPlainExcerpt(lines: string[], maxLen = 180): string {
 
   if (cleaned.length <= maxLen) return cleaned;
   return `${cleaned.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+function extractMathExcerpt(lines: string[], maxLen = 180): string {
+  const base = stripContainerMarkdown(lines).replace(
+    /\$\$([\s\S]*?)\$\$/g,
+    (_m, inner: string) => {
+      const compact = inner.replace(/\s+/g, " ").trim();
+      return compact ? `$${compact}$` : "";
+    },
+  );
+  let out = "";
+  let i = 0;
+  while (i < base.length) {
+    if (base[i] === "$") {
+      let j = i + 1;
+      let found = -1;
+      while (j < base.length) {
+        if (base[j] === "\\") {
+          j += 2;
+          continue;
+        }
+        if (base[j] === "$") {
+          found = j;
+          break;
+        }
+        j++;
+      }
+      if (found > i + 1) {
+        out += base.slice(i, found + 1);
+        i = found + 1;
+        continue;
+      }
+    }
+    let nextDollar = base.indexOf("$", i + 1);
+    if (nextDollar === -1) nextDollar = base.length;
+    const seg = base
+      .slice(i, nextDollar)
+      .replace(/\*\*|__|~~|`/g, "")
+      .replace(/(^|\s)[*_](?=\S)|(?<=\S)[*_](?=\s|$|[.,;:!?，。；：！？])/g, "$1");
+    out += seg;
+    i = nextDollar;
+  }
+  return truncateKeepingMath(out, maxLen);
 }
 
 function parseContainerHeader(raw: string): ComponentMeta | null {
@@ -309,7 +398,7 @@ export function registerComponentsPlugin(
   // Register built-in callouts with optional anchor registration
   for (const [key, preset] of Object.entries(CALLOUT_LABELS)) {
     localMap.set(key, {
-      prepare(meta, excerpt) {
+      prepare(meta, excerpt, excerptMath) {
         if (meta.id && onRegisterAnchor) {
           const tagText = meta.title ? `${preset.label} · ${meta.title}` : preset.label;
           onRegisterAnchor({
@@ -317,6 +406,7 @@ export function registerComponentsPlugin(
             label: tagText,
             kind: "callout",
             excerpt,
+            excerptMath,
           });
         }
         return meta;
@@ -335,7 +425,7 @@ export function registerComponentsPlugin(
         normalizedKey.replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "custom";
 
       localMap.set(normalizedKey, {
-        prepare(meta, excerpt) {
+        prepare(meta, excerpt, excerptMath) {
           if (meta.id && onRegisterAnchor) {
             const tagText = meta.title ? `${cfg.label} · ${meta.title}` : cfg.label;
             onRegisterAnchor({
@@ -343,6 +433,7 @@ export function registerComponentsPlugin(
               label: tagText,
               kind: "callout",
               excerpt,
+              excerptMath,
             });
           }
           return meta;
@@ -357,7 +448,7 @@ export function registerComponentsPlugin(
   for (const [kind, cfg] of Object.entries(MATH_ENV_CONFIG)) {
     const hasQed = kind === "proof" || kind === "solution";
     localMap.set(kind, {
-      prepare(meta, excerpt) {
+      prepare(meta, excerpt, excerptMath) {
         let numberedLabel = cfg.label;
         let envNumber: number | undefined;
         if (cfg.numbered) {
@@ -373,6 +464,7 @@ export function registerComponentsPlugin(
             label: meta.title ? `${numberedLabel} · ${meta.title}` : numberedLabel,
             kind,
             excerpt,
+            excerptMath,
           });
         }
         return preparedMeta;
@@ -457,7 +549,8 @@ export function registerComponentsPlugin(
           innerLines.push(state.src.slice(state.bMarks[ln] + state.tShift[ln], state.eMarks[ln]));
         }
         const excerpt = extractPlainExcerpt(innerLines, 180);
-        preparedMeta = def.prepare(meta, excerpt);
+        const excerptMath = extractMathExcerpt(innerLines, 180);
+        preparedMeta = def.prepare(meta, excerpt, excerptMath);
       }
 
       const oldParent = state.parentType;

@@ -1082,12 +1082,43 @@
     showToast("已导入并应用预设");
   });
 
-  // 3. Mobile sidebar drawer
+  // 3. Responsive sidebar toggle (desktop collapse + mobile drawer)
   const menuBtn = document.getElementById("menu-toggle");
   const scrim = document.getElementById("sidebar-scrim");
-  const closeNav = () => body.classList.remove("nav-open");
-  menuBtn?.addEventListener("click", () => body.classList.toggle("nav-open"));
+  const mobileNavMq = window.matchMedia("(max-width: 840px)");
+  const syncMenuBtnState = () => {
+    if (!menuBtn) return;
+    if (mobileNavMq.matches) {
+      const open = body.classList.contains("nav-open");
+      menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      menuBtn.title = open ? "收起导航菜单" : "打开导航菜单";
+    } else {
+      const collapsed = root.dataset.sidebar === "collapsed";
+      menuBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      menuBtn.title = collapsed ? "展开侧边栏" : "收起侧边栏";
+    }
+  };
+  const closeNav = () => {
+    body.classList.remove("nav-open");
+    syncMenuBtnState();
+  };
+  menuBtn?.addEventListener("click", () => {
+    if (mobileNavMq.matches) {
+      body.classList.toggle("nav-open");
+    } else {
+      const nextCollapsed = root.dataset.sidebar !== "collapsed";
+      if (nextCollapsed) {
+        root.dataset.sidebar = "collapsed";
+      } else {
+        delete root.dataset.sidebar;
+      }
+      writePref("folia-sidebar", nextCollapsed ? "collapsed" : "expanded");
+    }
+    syncMenuBtnState();
+  });
   scrim?.addEventListener("click", closeNav);
+  mobileNavMq.addEventListener?.("change", syncMenuBtnState);
+  syncMenuBtnState();
 
   // 4. Sidebar collapsible section groups
   const navGroups = Array.from(document.querySelectorAll(".nav-group[data-nav-group]"));
@@ -1492,16 +1523,21 @@
     const kindHtml = kindLabel
       ? `<span class="wikilink-popover-kind">${escapeHtml(kindLabel)}</span>`
       : "";
-    const excerptHtml = item.excerpt
-      ? `<div class="wikilink-popover-excerpt">${escapeHtml(item.excerpt)}</div>`
-      : "";
+    const labelHtml = item.labelHtml
+      ? item.labelHtml
+      : escapeHtml(item.label || targetId);
+    const excerptHtml = item.excerptHtml
+      ? `<div class="wikilink-popover-excerpt">${item.excerptHtml}</div>`
+      : item.excerpt
+        ? `<div class="wikilink-popover-excerpt">${escapeHtml(item.excerpt)}</div>`
+        : "";
 
     pop.innerHTML =
       `<div class="wikilink-popover-meta">` +
       `<span class="wikilink-popover-page">${escapeHtml(item.pageTitle || "")}</span>` +
       kindHtml +
       `</div>` +
-      `<div class="wikilink-popover-label">${escapeHtml(item.label || targetId)}</div>` +
+      `<div class="wikilink-popover-label">${labelHtml}</div>` +
       excerptHtml;
 
     pop.classList.add("visible");

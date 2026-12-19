@@ -4,7 +4,7 @@ import yaml from "js-yaml";
 import { loadGlobalMacros, loadSiteConfig, parseCliArgs } from "./config.ts";
 import { buildSubsetFonts, copyKatexAssets } from "./fonts.ts";
 import { resolveMacrosForFile } from "./macros.ts";
-import { renderMarkdown } from "./markdown.ts";
+import { renderInlineMathPreview, renderMarkdown } from "./markdown.ts";
 import { renderPageHtml } from "./theme/layout.ts";
 import type {
   AnchorTarget,
@@ -261,8 +261,24 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
     page.html = res.html;
     page.toc = res.toc;
     page.outboundLinks = res.outboundLinks;
+    page.anchors = res.anchors;
     page.hasInlineNotes = res.hasInlineNotes;
     warnings.push(...res.warnings);
+
+    // Refresh anchorIndex with Pass 2 anchors that carry KaTeX-rendered preview HTML
+    const pageAnchor = anchorIndex.get(page.slug);
+    if (pageAnchor) {
+      const pageLabelHtml = renderInlineMathPreview(page.frontmatter.title, page.macros);
+      const pageExcerptHtml = renderInlineMathPreview(
+        (page.frontmatter.description ?? page.frontmatter.subtitle ?? "").trim(),
+        page.macros,
+      );
+      if (pageLabelHtml) pageAnchor.labelHtml = pageLabelHtml;
+      if (pageExcerptHtml) pageAnchor.excerptHtml = pageExcerptHtml;
+    }
+    for (const anchor of res.anchors) {
+      anchorIndex.set(anchor.id, anchor);
+    }
 
     for (const link of res.outboundLinks) {
       const target = anchorIndex.get(link.targetId);
@@ -437,8 +453,10 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
       pageUrl: target.pageUrl,
       pageTitle: target.pageTitle,
       label: target.label,
+      ...(target.labelHtml ? { labelHtml: target.labelHtml } : {}),
       kind: target.kind,
       excerpt: target.excerpt ?? "",
+      ...(target.excerptHtml ? { excerptHtml: target.excerptHtml } : {}),
     };
   }
   writeFileSync(join(outDir, "link-previews.json"), JSON.stringify(linkPreviews), "utf8");

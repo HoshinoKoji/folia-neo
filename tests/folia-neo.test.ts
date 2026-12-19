@@ -440,4 +440,57 @@ describe("inline KaTeX punctuation line breaking", () => {
     expect(res.html).toContain('<details class="math-env math-env-solution"');
     expect(res.html).toContain('<span class="math-env-qed" aria-hidden="true">□</span>');
   });
+
+  test("renders KaTeX math in link-previews.json and enables desktop sidebar collapse", async () => {
+    const siteRoot = makeTempDir("folia-preview-sidebar-");
+    mkdirSync(join(siteRoot, "content/math"), { recursive: true });
+    writeFileSync(
+      join(siteRoot, "content/math/_macros.yaml"),
+      `"\\\\bR": "\\\\mathbb{R}"\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(siteRoot, "content/math/notes.md"),
+      [
+        "---",
+        "title: 预览测试",
+        "---",
+        "::: theorem [张量积] #thm-tp",
+        "对任意 $V, W$ over $\\bR$，有 $V \\otimes W$。",
+        ":::",
+        "",
+        "## 纯文本章节 {#plain-sec}",
+        "",
+        "这一节没有公式，参考 [[#thm-tp|定理 1]]。",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const res = await buildSite({
+      rootDir: siteRoot,
+      basePath: "/",
+      bustConfigCache: true,
+      skipFonts: true,
+    });
+    expect(res.warnings).toHaveLength(0);
+
+    const previews = JSON.parse(
+      readFileSync(join(res.outDir, "link-previews.json"), "utf8"),
+    ) as Record<string, LinkPreviewItem>;
+    expect(previews["thm-tp"]).toBeDefined();
+    expect(previews["thm-tp"].excerptHtml).toContain('class="katex"');
+    expect(previews["thm-tp"].excerptHtml).not.toContain("katex-error");
+    expect(previews["plain-sec"]).toBeDefined();
+    expect(previews["plain-sec"].excerptHtml).toBeUndefined();
+
+    const html = readFileSync(join(res.outDir, "math/notes/index.html"), "utf8");
+    expect(html).toContain('localStorage.getItem("folia-sidebar")');
+    expect(html).toContain('id="menu-toggle"');
+    expect(html).toContain('aria-expanded="true"');
+
+    const css = readFileSync(join(res.outDir, "assets/styles.css"), "utf8");
+    expect(css).toContain('[data-sidebar="collapsed"] .sidebar');
+    expect(css).toContain(".wikilink-popover-excerpt .katex");
+  });
 });

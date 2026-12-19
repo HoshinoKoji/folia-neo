@@ -401,7 +401,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
   const safeDefaultTemplatesJson = JSON.stringify(appDefaults.templates).replace(/</g, "\\u003c");
   const defaultTemplatesScript = `<script id="folia-default-templates" type="application/json">${safeDefaultTemplatesJson}</script>`;
 
-  const antiFoucScript = `<script>(()=>{try{var d=document.documentElement,m=localStorage.getItem("folia-mode")||localStorage.getItem("hoshino-mode");d.dataset.mode=m==="dark"||m==="light"?m:(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");d.dataset.theme=d.dataset.pageTheme||localStorage.getItem("folia-theme")||localStorage.getItem("hoshino-theme")||d.dataset.defaultTheme||"pastel";d.dataset.surface=localStorage.getItem("folia-surface")||d.dataset.defaultSurface||"editorial";d.dataset.font=d.dataset.pageFont||localStorage.getItem("folia-font")||d.dataset.defaultFont||"serif";d.dataset.scale=localStorage.getItem("folia-scale")||d.dataset.defaultScale||"normal";d.dataset.mathTitle=localStorage.getItem("folia-math-title")||d.dataset.defaultMathTitle||"plain";var rt=localStorage.getItem("folia-templates");if(rt){var tp=JSON.parse(rt);if(tp&&typeof tp.mathTitle==="string"&&tp.mathTitle.trim())d.dataset.mathTitle="custom";}}catch{}})();</script>`;
+  const antiFoucScript = `<script>(()=>{try{var d=document.documentElement,m=localStorage.getItem("folia-mode")||localStorage.getItem("hoshino-mode");d.dataset.mode=m==="dark"||m==="light"?m:(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");d.dataset.theme=d.dataset.pageTheme||localStorage.getItem("folia-theme")||localStorage.getItem("hoshino-theme")||d.dataset.defaultTheme||"pastel";d.dataset.surface=localStorage.getItem("folia-surface")||d.dataset.defaultSurface||"editorial";d.dataset.font=d.dataset.pageFont||localStorage.getItem("folia-font")||d.dataset.defaultFont||"serif";d.dataset.scale=localStorage.getItem("folia-scale")||d.dataset.defaultScale||"normal";d.dataset.mathTitle=localStorage.getItem("folia-math-title")||d.dataset.defaultMathTitle||"plain";if(localStorage.getItem("folia-sidebar")==="collapsed")d.dataset.sidebar="collapsed";var rt=localStorage.getItem("folia-templates");if(rt){var tp=JSON.parse(rt);if(tp&&typeof tp.mathTitle==="string"&&tp.mathTitle.trim())d.dataset.mathTitle="custom";}}catch{}})();</script>`;
 
   const customCalloutsStyle = buildCustomCalloutsStyle(site.callouts);
 
@@ -427,7 +427,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
 <body${fm.calloutStyle ? ` data-callout-style="${escapeHtml(fm.calloutStyle)}"` : ""}>
   <header class="topbar">
     <div class="topbar-left">
-      <button class="icon-btn icon-btn-circle menu-btn" id="menu-toggle" type="button" aria-label="打开导航菜单">☰</button>
+      <button class="icon-btn icon-btn-circle menu-btn" id="menu-toggle" type="button" aria-label="切换侧边栏" title="收起或展开侧边栏" aria-expanded="true">☰</button>
       <a class="brand" href="${escapeHtml(base)}">${escapeHtml(site.title)}</a>
     </div>
     <div class="topbar-right">

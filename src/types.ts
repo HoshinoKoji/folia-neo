@@ -159,9 +159,11 @@ export interface AnchorTarget {
   pageUrl: string;
   pageTitle: string;
   label: string;
+  labelHtml?: string;
   /** Optional semantic kind (e.g. "page", "heading", "theorem", "definition", "callout") */
   kind?: string;
   excerpt?: string;
+  excerptHtml?: string;
 }
 
 export interface LinkPreviewItem {
@@ -170,8 +172,10 @@ export interface LinkPreviewItem {
   pageUrl: string;
   pageTitle: string;
   label: string;
+  labelHtml?: string;
   kind?: string;
   excerpt: string;
+  excerptHtml?: string;
 }
 
 export interface BacklinkEntry {
