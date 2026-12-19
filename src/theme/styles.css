@@ -78,9 +78,16 @@
   --topbar-h: 58px;
   --font-size: 16.5px;
   --article-max-w: 760px;
+
+  --scrollbar-thumb: color-mix(in srgb, var(--primary) 24%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--primary) 44%, transparent);
+  --scrollbar-thumb-subtle: color-mix(in srgb, var(--primary) 16%, transparent);
 }
 
 [data-mode="dark"] {
+  --scrollbar-thumb: color-mix(in srgb, var(--primary) 30%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--primary) 52%, transparent);
+  --scrollbar-thumb-subtle: color-mix(in srgb, var(--primary) 20%, transparent);
   --claude: #e18d70;
   --claude-bg: rgba(225, 141, 112, 0.11);
   --deepseek: #829bf0;
@@ -251,6 +258,145 @@ html {
   scroll-behavior: smooth;
   scroll-padding-top: calc(var(--topbar-h) + 20px);
   -webkit-text-size-adjust: 100%;
+}
+
+/* --------------------------------------------------------------------------
+   Refined Theme-Aware Scrollbars
+   Uses ::-webkit-scrollbar on Chromium/WebKit for floating pill thumbs and
+   falls back to standard scrollbar-width/scrollbar-color on Firefox.
+   -------------------------------------------------------------------------- */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+/* Inner panels & horizontal scrollers: slimmer 6px floating pill */
+.sidebar::-webkit-scrollbar,
+.toc-col::-webkit-scrollbar,
+.appearance-panel::-webkit-scrollbar,
+.template-body::-webkit-scrollbar,
+.search-results::-webkit-scrollbar,
+.mobile-toc-list::-webkit-scrollbar,
+.code-block pre::-webkit-scrollbar,
+.math-block-inner::-webkit-scrollbar,
+.table-wrap::-webkit-scrollbar,
+.diagram-canvas::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.sidebar::-webkit-scrollbar-thumb,
+.toc-col::-webkit-scrollbar-thumb,
+.appearance-panel::-webkit-scrollbar-thumb,
+.template-body::-webkit-scrollbar-thumb,
+.search-results::-webkit-scrollbar-thumb,
+.mobile-toc-list::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: 999px;
+  border: 1.5px solid transparent;
+  background-clip: content-box;
+}
+
+.sidebar:hover::-webkit-scrollbar-thumb,
+.toc-col:hover::-webkit-scrollbar-thumb,
+.appearance-panel:hover::-webkit-scrollbar-thumb,
+.template-body:hover::-webkit-scrollbar-thumb,
+.search-results:hover::-webkit-scrollbar-thumb,
+.mobile-toc-list:hover::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+}
+
+.sidebar::-webkit-scrollbar-thumb:hover,
+.toc-col::-webkit-scrollbar-thumb:hover,
+.appearance-panel::-webkit-scrollbar-thumb:hover,
+.template-body::-webkit-scrollbar-thumb:hover,
+.search-results::-webkit-scrollbar-thumb:hover,
+.mobile-toc-list::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+.code-block pre::-webkit-scrollbar-thumb,
+.math-block-inner::-webkit-scrollbar-thumb,
+.table-wrap::-webkit-scrollbar-thumb,
+.diagram-canvas::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb-subtle);
+  border-radius: 999px;
+  border: 1.5px solid transparent;
+  background-clip: content-box;
+}
+
+.code-block pre:hover::-webkit-scrollbar-thumb,
+.math-block-inner:hover::-webkit-scrollbar-thumb,
+.table-wrap:hover::-webkit-scrollbar-thumb,
+.diagram-canvas:hover::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+}
+
+.code-block pre::-webkit-scrollbar-thumb:hover,
+.math-block-inner::-webkit-scrollbar-thumb:hover,
+.table-wrap::-webkit-scrollbar-thumb:hover,
+.diagram-canvas::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+@media (hover: none) {
+  .sidebar::-webkit-scrollbar-thumb,
+  .toc-col::-webkit-scrollbar-thumb,
+  .appearance-panel::-webkit-scrollbar-thumb,
+  .template-body::-webkit-scrollbar-thumb,
+  .search-results::-webkit-scrollbar-thumb,
+  .mobile-toc-list::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb-subtle);
+  }
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  html,
+  .code-block pre,
+  .math-block-inner,
+  .table-wrap,
+  .diagram-canvas {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+
+  .sidebar,
+  .toc-col,
+  .appearance-panel,
+  .template-body,
+  .search-results,
+  .mobile-toc-list {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .sidebar:hover,
+  .toc-col:hover,
+  .appearance-panel:hover,
+  .template-body:hover,
+  .search-results:hover,
+  .mobile-toc-list:hover {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 
 body {

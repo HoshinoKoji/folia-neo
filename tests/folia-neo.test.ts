@@ -460,6 +460,9 @@ describe("End-to-end site build", () => {
     expect(css).toContain('[data-unit-math="tinted"]');
     expect(css).toContain('[data-unit-timeline="tinted"]');
     expect(css).toContain('[data-unit-container="tinted"]');
+    // Refined custom scrollbars present
+    expect(css).toContain("::-webkit-scrollbar-thumb");
+    expect(css).toContain("@supports not selector(::-webkit-scrollbar)");
   });
 
   test("builds recursive subpages, collapsible sidebar branches, breadcrumbs, and parent subpage cards", async () => {
