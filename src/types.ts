@@ -149,6 +149,8 @@ export interface SectionMeta {
 export interface TocItem {
   id: string;
   text: string;
+  /** Pre-rendered safe HTML when the heading contains inline math */
+  html?: string;
   level: number;
   dateLabel?: string;
 }

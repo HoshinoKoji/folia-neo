@@ -61,7 +61,21 @@ export function extractDateId(text: string): { id: string; display: string } | n
   return null;
 }
 
-export function slugifyHeading(text: string): string {
+export /**
+ * Clean bracketed heading prefixes like `【2026年1月29日】` or `【2026年12月19日】标题`
+ * without leaving an unmatched `】` behind when extra title text follows.
+ */
+function cleanBracketedHeading(raw: string): string {
+  const m = /^【([^】]+)】(.*)$/.exec(raw.trim());
+  if (m) {
+    const inside = m[1].trim();
+    const rest = m[2].trim();
+    return rest ? `${inside} · ${rest}` : inside;
+  }
+  return raw.trim();
+}
+
+function slugifyHeading(text: string): string {
   const dateInfo = extractDateId(text);
   if (dateInfo) return dateInfo.id;
   const cleaned = text
@@ -760,10 +774,10 @@ function wrapTimelineEntries(html: string): string {
     const entryId = idMatch ? idMatch[1] : "";
     const plainHeading = headingInner.replace(/<[^>]+>/g, "").trim();
     const dateInfo = extractDateId(plainHeading);
-    const pill = dateInfo ? dateInfo.display : plainHeading.replace(/^【|】$/g, "");
+    const pill = dateInfo ? dateInfo.display : cleanBracketedHeading(plainHeading);
     const extraTitle =
-      dateInfo && plainHeading.replace(/【?\d{4}年\d{1,2}月\d{1,2}日】?/, "").trim()
-        ? plainHeading.replace(/【?\d{4}年\d{1,2}月\d{1,2}日】?/, "").trim()
+      dateInfo && plainHeading.replace(/【?\d{4}年\d{1,2}月\d{1,2}日】?|【?\d{4}[-/.]\d{1,2}[-/.]\d{1,2}】?/, "").trim()
+        ? plainHeading.replace(/【?\d{4}年\d{1,2}月\d{1,2}日】?|【?\d{4}[-/.]\d{1,2}[-/.]\d{1,2}】?/, "").trim()
         : "";
 
     let dateAttrs = "";
@@ -1015,9 +1029,17 @@ export function renderMarkdown(
         const headingExcerptHtml = options.collectOnly
           ? undefined
           : renderInlineMathPreview(extractHeadingExcerpt(tokens, i, 180, true), options.macros);
+        const cleanedTocText = cleanBracketedHeading(plainText);
+        const tocHtml = options.collectOnly
+          ? undefined
+          : renderInlineMathPreview(
+              cleanBracketedHeading(extractInlinePlainText(inlineTok, true)),
+              options.macros,
+            );
         toc.push({
           id: primaryId,
-          text: plainText.replace(/^【|】$/g, ""),
+          text: cleanedTocText,
+          ...(tocHtml ? { html: tocHtml } : {}),
           level,
           dateLabel: dateInfo?.display,
         });
@@ -1079,7 +1101,7 @@ export function renderMarkdown(
     const meta = tok.meta as { headingId?: string; plainText?: string; level?: number } | undefined;
     if (meta?.headingId) {
       currentSectionAnchor = meta.headingId;
-      currentSectionLabel = meta.plainText?.replace(/^【|】$/g, "");
+      currentSectionLabel = meta.plainText ? cleanBracketedHeading(meta.plainText) : undefined;
     }
     return self.renderToken(toks, idx, mdOpts);
   };

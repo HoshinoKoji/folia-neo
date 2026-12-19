@@ -136,7 +136,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
   const tocListItemsHtml = tocItems
     .map(
       (t) =>
-        `<li class="toc-item level-${t.level}"><a href="#${escapeHtml(t.id)}">${escapeHtml(t.text)}</a></li>`,
+        `<li class="toc-item level-${t.level}"><a href="#${escapeHtml(t.id)}">${t.html ?? escapeHtml(t.text)}</a></li>`,
     )
     .join("\n");
 

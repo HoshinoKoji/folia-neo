@@ -493,4 +493,19 @@ describe("inline KaTeX punctuation line breaking", () => {
     expect(css).toContain('[data-sidebar="collapsed"] .sidebar');
     expect(css).toContain(".wikilink-popover-excerpt .katex");
   });
+
+  test("formats bracketed timeline headings cleanly in TOC without orphan closing brackets", () => {
+    const res = renderMarkdown(
+      "## 【2026年12月19日】多重线性代数：从偏函数到张量积\n\n### 外代数与 $\\R^2 \\otimes \\R^2$\n\n正文。\n\n## 【2026年12月20日】\n\n纯日期。\n",
+      {
+        macros: defaultMacros,
+        filePath: "timeline-toc.md",
+        isTimelineLayout: true,
+      },
+    );
+    expect(res.toc[0].text).toBe("2026年12月19日 · 多重线性代数：从偏函数到张量积");
+    expect(res.toc[0].text).not.toContain("】");
+    expect(res.toc[1].html).toContain('class="katex"');
+    expect(res.toc[2].text).toBe("2026年12月20日");
+  });
 });
