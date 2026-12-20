@@ -118,6 +118,7 @@ export const defaultSiteConfig: SiteConfig = {
   ],
   appearance: {
     typeset: "off",
+    punctuation: "fullwidth",
     surface: "editorial",
     units: { ...SURFACE_PRESET_UNITS.editorial },
     font: "serif",
@@ -260,6 +261,8 @@ export async function loadSiteConfig(
     appearance: {
       typeset: userCfg.appearance?.typeset === "justify" || userCfg.appearance?.typeset === "ragged"
         ? userCfg.appearance.typeset : defaultSiteConfig.appearance.typeset,
+      punctuation: userCfg.appearance?.punctuation === "halfwidth" || userCfg.appearance?.punctuation === "fullwidth"
+        ? userCfg.appearance.punctuation : defaultSiteConfig.appearance.punctuation,
       surface: resolvedSurface,
       units: resolveUnitSurfaces(resolvedSurface, userCfg.appearance?.units),
       font: userCfg.appearance?.font ?? defaultSiteConfig.appearance.font,

@@ -1,8 +1,70 @@
 (() => {
   "use strict";
 
-  const open = /[（【《「『“‘〈〔]/u;
-  const close = /[，。、；：！？）】》」』”’〉〕]/u;
+  const open = /^[（【《「『“‘〈〔(]$/u;
+  const close = /^[，。、；：！？）】》」』”’〉〕,.;:!?)]$/u;
+  const half = { "，": ",", "。": ".", "？": "?", "！": "!", "：": ":", "；": ";", "（": "(", "）": ")" };
+  const sources = new WeakMap();
+  const content = ".prose,.page-header,.page-banner,.timeline-entry,.toc-link,.toc-item > a,.wikilink-popover";
+  const excluded = [
+    "code,pre,kbd,samp,.katex,.katex-display,script,style,svg,textarea,input,[data-tex]",
+    "button,select,label,[role=button],[role=dialog],[contenteditable]",
+    ".appearance-panel,.timeline-toolbar,.home-grid,.subpages-panel,.breadcrumbs",
+  ].join(",");
+  const block = "address,article,aside,blockquote,br,caption,dd,details,div,dl,dt,figcaption,figure,footer,h1,h2,h3,h4,h5,h6,header,hr,li,main,nav,ol,p,section,summary,table,td,th,tr,ul,.inline-note";
+  const endsWord = /[\p{L}\p{N}\p{M}]$/u;
+  const startsWord = /^[\p{L}\p{N}\p{M}]/u;
+  const startsOpening = /^[（【《「『“‘〈〔([{]/u;
+
+  // Keep original text on the live nodes, independent of the line snapshots.
+  // Each inline run sees its neighbours' *source* edges, even across wrappers.
+  function applyPunctuation(root, style = document.documentElement.dataset.punctuation) {
+    if (root.closest(excluded)) return;
+    const convert = style === "halfwidth";
+    let runs = [];
+    function flush() {
+      for (const [i, { node, text }] of runs.entries()) {
+        if (!node) continue;
+        const result = text.replace(/[，。？！：；（）]/gu, (mark, offset) => {
+          if (mark === "（") {
+            const before = offset ? text.slice(0, offset) : runs[i - 1]?.text || "";
+            return endsWord.test(before) ? " (" : "(";
+          }
+          const after = text.slice(offset + 1) || runs[i + 1]?.text || "";
+          // A normal font space collapses and disappears at a native line
+          // break, and becomes discardable word glue in the line solver.
+          const gap = startsWord.test(after) || (mark !== "）" && startsOpening.test(after));
+          return half[mark] + (gap ? " " : "");
+        });
+        if (result !== text) sources.set(node, text);
+        if (node.data !== result) node.data = result;
+      }
+      runs = [];
+    }
+    function walk(parent) {
+      for (const node of parent.childNodes) {
+        if (node.nodeType === 3) {
+          const text = sources.get(node) ?? node.data;
+          if (!convert) {
+            if (node.data !== text) node.data = text;
+            sources.delete(node);
+          } else if (text) runs.push({ node, text });
+        } else if (node.nodeType === 1) {
+          if (node.matches(excluded)) {
+            if (node.matches(".katex,[data-tex],code,kbd,samp") && !node.matches(".math-block,.katex-display,pre,div")) {
+              runs.push({ text: "x" }); // opaque inline atom
+            } else flush();
+          } else if (node.matches(block)) {
+            flush();
+            walk(node);
+            flush();
+          } else walk(node);
+        }
+      }
+    }
+    walk(root);
+    flush();
+  }
   const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
   const tokens = /(?:https?:\/\/|www\.)[^\s\p{Script=Han}，。！？]+|[\w@]+(?:[.'’/@:+-][\w@]+)*|[ \t\r\n]+|./giu;
   const syllables = {
@@ -60,10 +122,16 @@
           penalty = 0;
         } else if ((left === "close" && ["open", "close"].includes(kind)) ||
                    (left === "open" && kind === "open")) {
-          type = "kern";
-          width = -0.25 * em;
-          shrink = 0.2 * em;
+          // Only fullwidth pairs have spare side bearings to compress.
+          if (!/[(),.;:!?]/.test(prev.text + text)) {
+            type = "kern";
+            width = -0.25 * em;
+            shrink = 0.2 * em;
+          }
           penalty = 0;
+        } else if (prev.text === "(" || /^[,.;:!?)]$/.test(text)) {
+          // Keep narrow marks snug against the enclosed/preceding glyph.
+          penalty = Infinity;
         } else if ((left === "han" && ["latin", "atom"].includes(kind)) ||
                    (kind === "han" && ["latin", "atom"].includes(left))) {
           type = "mixed";
@@ -76,8 +144,8 @@
           shrink = 0.025 * em;
           penalty = 0;
         }
-        if (left === "open" || kind === "close" || /^[,.;:!?%)\]}]$/.test(text) ||
-            /^[([{]$/.test(prev.text) || (left === "dash" && kind === "dash")) penalty = Infinity;
+        if (left === "open" || kind === "close" || /^[%\]}]$/.test(text) ||
+            /^[[{]$/.test(prev.text) || (left === "dash" && kind === "dash")) penalty = Infinity;
       }
       const size = run.node ? run.width : measure(text, run);
       boxes.push({
@@ -213,7 +281,7 @@
       for (const node of parent.childNodes) {
         if (node.nodeType === 3) runs.push({ path, font, em, text: node.data });
         else if (node.nodeType === 1) {
-          if (node.matches(".katex,code,.wikilink,sup,sub,kbd")) {
+          if (node.matches(".katex,[data-tex],code,.wikilink,sup,sub,kbd")) {
             if (parent !== p && !snapshot.has(parent)) snapshot.set(parent, [...parent.childNodes]);
             runs.push({ path, em, node, width: node.getBoundingClientRect().width });
           } else if (!node.matches("a,strong,b,i,em,del,s,span,mark,u,small,abbr") ||
@@ -323,6 +391,7 @@
     originals.delete(p);
   }
 
+  let punctuation = "fullwidth";
   function refresh() {
     const mode = document.documentElement.dataset.typeset;
     const stats = document.querySelector("[data-typeset-stats]");
@@ -331,6 +400,13 @@
     // Restore the entire measuring tree first, then perform all layout reads
     // before moving any live atoms into the new line fragments.
     paragraphs.forEach(restore);
+    const style = document.documentElement.dataset.punctuation || "fullwidth";
+    if (style !== punctuation) {
+      document.querySelectorAll(content).forEach(el => {
+        if (!el.parentElement?.closest(content)) applyPunctuation(el, style);
+      });
+      punctuation = style;
+    }
     if (stats) stats.hidden = mode === "off";
     if (mode === "off") return;
     context ??= document.createElement("canvas").getContext("2d");
@@ -356,7 +432,10 @@
     const root = document.documentElement;
     function schedule() {
       clearTimeout(timer);
-      if (root.dataset.typeset === "off") {
+      if ((root.dataset.punctuation || "fullwidth") !== punctuation) {
+        active = root.dataset.typeset !== "off";
+        refresh();
+      } else if (root.dataset.typeset === "off") {
         if (active) refresh();
         active = false;
       } else {
@@ -365,7 +444,7 @@
       }
     }
     new MutationObserver(schedule).observe(root, { attributes: true, attributeFilter: [
-      "data-typeset", "data-theme", "data-font", "data-font-size", "data-scale", "data-sidebar",
+      "data-typeset", "data-punctuation", "data-theme", "data-font", "data-font-size", "data-scale", "data-sidebar",
       "data-surface", "data-unit-math", "data-unit-callout", "data-unit-container", "data-unit-wikilink",
     ] });
     const sizes = new WeakMap();
@@ -388,7 +467,7 @@
     schedule();
   }
 
-  const api = { hyphenate, tokenize, solve, refresh, observe };
+  const api = { hyphenate, tokenize, solve, refresh, observe, applyPunctuation };
   if (typeof window !== "undefined") window.FoliaTypeset = api;
   if (typeof module !== "undefined") module.exports = api;
 })();

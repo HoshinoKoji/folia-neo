@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { buildSite } from "../src/build.ts";
-import { defaultMacros } from "../src/config.ts";
+import { defaultMacros, loadSiteConfig } from "../src/config.ts";
 import { resolveMacrosForFile } from "../src/macros.ts";
 import { injectInlineMathLineBreaks, renderMarkdown } from "../src/markdown.ts";
 import type { AnchorTarget, LinkPreviewItem } from "../src/types.ts";
@@ -313,6 +313,12 @@ describe("End-to-end site build", () => {
     expect(oldHtml).toContain('aria-expanded="true"');
   });
 
+  test("unknown punctuation styles fall back to fullwidth", async () => {
+    const root = makeTempDir("folia-punctuation-");
+    writeFileSync(join(root, "site.config.ts"), `export default { appearance: { punctuation: "invalid" } };`);
+    expect((await loadSiteConfig(root)).appearance.punctuation).toBe("fullwidth");
+  });
+
   test("emits runtime appearance defaults and appearance panel controls from site.config.ts", async () => {
     const siteRoot = makeTempDir("folia-appearance-");
     mkdirSync(join(siteRoot, "content"), { recursive: true });
@@ -324,6 +330,7 @@ describe("End-to-end site build", () => {
   appearance: {
     surface: "paper",
     typeset: "ragged",
+    punctuation: "halfwidth",
     font: "sans",
     scale: "relaxed",
     mathTitle: "dot",
@@ -355,6 +362,10 @@ describe("End-to-end site build", () => {
     const html = readFileSync(join(res.outDir, "index.html"), "utf8");
     expect(html).toContain('data-surface="paper"');
     expect(html).toContain('data-typeset="ragged" data-default-typeset="ragged"');
+    expect(html).toContain('data-punctuation="halfwidth" data-default-punctuation="halfwidth"');
+    expect(html).toContain('localStorage.getItem("folia-punctuation")');
+    expect(html).toContain('data-punctuation-option="fullwidth">全角');
+    expect(html).toContain('data-punctuation-option="halfwidth">半角');
     expect(html).toContain('localStorage.getItem("folia-typeset")');
     expect(html).toMatch(/class="appearance-section">\s*<div class="appearance-label">实验性精排/);
     for (const option of ["off", "justify", "ragged"]) {
@@ -449,6 +460,7 @@ describe("End-to-end site build", () => {
     const html = readFileSync(join(res.outDir, "index.html"), "utf8");
     expect(html).toContain('style="--font-size:18px"');
     expect(html).toContain('data-typeset="off" data-default-typeset="off"');
+    expect(html).toContain('data-punctuation="fullwidth" data-default-punctuation="fullwidth"');
     expect(html).toContain('data-font-size="18"');
     expect(html).toContain('data-default-font-size="18"');
     expect(html).toContain('data-unit-callout="tinted"');

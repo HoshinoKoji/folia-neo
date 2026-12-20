@@ -6,6 +6,8 @@
   const defaultSurface = root.dataset.defaultSurface || "editorial";
   const defaultTypeset = root.dataset.defaultTypeset || "off";
   const typesetModes = new Set(["off", "justify", "ragged"]);
+  const defaultPunctuation = root.dataset.defaultPunctuation || "fullwidth";
+  const punctuationStyles = new Set(["fullwidth", "halfwidth"]);
   const pageFont = root.dataset.pageFont || "";
   const defaultFont = root.dataset.defaultFont || "serif";
   const MIN_FONT_SIZE = 13;
@@ -758,8 +760,29 @@
       pillEl.textContent = formatTimelineDate(el.dataset.date || "", currentTemplates.dateFormat);
     });
 
+    // Template edits replace text nodes, including the original theorem title.
+    if (root.dataset.punctuation === "halfwidth") {
+      document.querySelectorAll(".prose .math-env-head, .prose .math-env-header, .prose .math-env-qed, .prose .callout-badge, .prose .timeline-date-pill")
+        .forEach(el => window.FoliaTypeset?.applyPunctuation(el));
+    }
     syncTemplateControls(currentTemplates);
   };
+
+  const applyPunctuation = (style) => {
+    root.dataset.punctuation = punctuationStyles.has(style) ? style : defaultPunctuation;
+    document.querySelectorAll("[data-punctuation-option]").forEach((btn) => {
+      const active = btn.dataset.punctuationOption === root.dataset.punctuation;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+  };
+  document.querySelectorAll("[data-punctuation-option]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applyPunctuation(btn.dataset.punctuationOption);
+      writePref("folia-punctuation", root.dataset.punctuation);
+    });
+  });
+  applyPunctuation(readPref("folia-punctuation"));
 
   const applyTypeset = (mode) => {
     root.dataset.typeset = typesetModes.has(mode) ? mode : defaultTypeset;
@@ -776,13 +799,13 @@
     });
   });
   applyTypeset(readPref("folia-typeset"));
-  window.FoliaTypeset?.observe();
   applyTheme(pageTheme || readPref("folia-theme", "hoshino-theme") || defaultTheme);
   applyUnits(currentUnits);
   applyFont(pageFont || readPref("folia-font") || defaultFont);
   applyFontSize(currentFontSize);
   applyScale(readPref("folia-scale") || defaultScale);
   applyTemplates(currentTemplates);
+  window.FoliaTypeset?.observe();
 
   themeBtn?.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -892,6 +915,8 @@
     removePref("folia-surface");
     removePref("folia-typeset");
     applyTypeset(defaultTypeset);
+    removePref("folia-punctuation");
+    applyPunctuation(defaultPunctuation);
     removePref("folia-units");
     removePref("folia-font");
     removePref("folia-font-size");
@@ -1056,6 +1081,7 @@
       appearance: {
         surface: matched === "custom" ? defaultSurface : matched,
         typeset: root.dataset.typeset,
+        punctuation: root.dataset.punctuation,
         units: {
           callout: currentUnits.callout,
           mathEnv: currentUnits.mathEnv,
@@ -1090,6 +1116,7 @@
       `appearance: {`,
       `  surface: ${q(p.appearance.surface)},`,
       `  typeset: ${q(p.appearance.typeset)},`,
+      `  punctuation: ${q(p.appearance.punctuation)},`,
       `  units: {`,
       `    callout: ${q(u.callout)},`,
       `    mathEnv: ${q(u.mathEnv)},`,
@@ -1195,6 +1222,14 @@
       recognizedCount++;
     }
 
+    if (appObj.punctuation !== undefined) {
+      if (!punctuationStyles.has(appObj.punctuation)) {
+        showImportError("无效的标点风格 punctuation");
+        return;
+      }
+      next.punctuation = appObj.punctuation;
+      recognizedCount++;
+    }
     if (appObj.typeset !== undefined) {
       if (!typesetModes.has(appObj.typeset)) {
         showImportError("无效的精排模式 typeset");
@@ -1363,6 +1398,10 @@
     if (next.theme) {
       writePref("folia-theme", next.theme);
       applyTheme(next.theme);
+    }
+    if (next.punctuation) {
+      applyPunctuation(next.punctuation);
+      writePref("folia-punctuation", next.punctuation);
     }
     if (next.typeset) {
       applyTypeset(next.typeset);
@@ -1879,6 +1918,7 @@
       `<div class="wikilink-popover-label">${labelHtml}</div>` +
       excerptHtml;
 
+    window.FoliaTypeset?.applyPunctuation(pop);
     pop.classList.add("visible");
     positionPopover(linkEl, pop);
   };
