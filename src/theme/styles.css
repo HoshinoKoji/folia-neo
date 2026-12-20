@@ -1512,12 +1512,21 @@ html:is([data-typeset="justify"], [data-typeset="ragged"]) .prose
   white-space: nowrap;
 }
 
+.folia-half,
 .folia-halt {
   font-family: "Folia Zh Serif", "Source Han Serif SC", serif;
+  letter-spacing: normal;
+}
+
+.folia-halt {
   font-feature-settings: "halt" 1;
   text-rendering: geometricPrecision;
   text-spacing-trim: space-all;
-  letter-spacing: normal;
+}
+
+html[data-font="sans"] .folia-half,
+html[data-font="sans"] .folia-halt {
+  font-family: var(--font-sans);
 }
 
 /* The Kai face can substitute proportional Western quotes for these glyphs. */

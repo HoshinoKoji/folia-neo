@@ -367,6 +367,7 @@ describe("End-to-end site build", () => {
     expect(html).toContain('data-punctuation-option="fullwidth">全角');
     expect(html).toContain('data-punctuation-option="halfwidth">半角');
     const styles = readFileSync(join(res.outDir, "assets/styles.css"), "utf8");
+    expect(styles).toMatch(/\.folia-half,\s*\.folia-halt\s*\{[^}]*font-family:\s*"Folia Zh Serif"/);
     expect(styles).toMatch(/\.folia-halt\s*\{[^}]*font-feature-settings:\s*"halt" 1/);
     expect(styles).toMatch(/\.folia-pause\s*\{[^}]*word-spacing:\s*calc\(var\(--pause\) - 1ch\)/);
     expect(existsSync(join(res.outDir, "assets/katex/fonts/KaTeX_Typewriter-Regular.woff2"))).toBe(true);

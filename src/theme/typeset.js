@@ -5,6 +5,9 @@
   const close = /^[，。、；：！？）］｝】》」』”’〉〕〗〙〛〞〟,.;:!?)\]}]$/u;
   // The four FFxx ranges omit fullwidth letters and numerals.
   const marks = /[！-／：-＠［-｀｛-～。、【】《》「」『』“”‘’〈〉〔〕〖〗〘〙〚〛〝〞〟・]/gu;
+  // Keep fullwidth brackets as CJK `halt` glyphs (0.50em) so their vertical
+  // center matches CJK ideographs instead of hanging low for Latin descenders.
+  const haltBrackets = /[（）［］｛｝]/;
   const sentencePause = 0.5;
   const shortPause = 0.25;
   const sources = new WeakMap();
@@ -34,20 +37,24 @@
       const before = offset ? text.slice(0, offset) : runs[i - 1]?.text || "";
       const after = text.slice(offset + 1) || runs[i + 1]?.text || "";
       const glyph = mark === "。" ? "." :
-        mark >= "！" ? String.fromCharCode(mark.charCodeAt(0) - 0xfee0) : mark;
+        mark >= "！" && !haltBrackets.test(mark)
+          ? String.fromCharCode(mark.charCodeAt(0) - 0xfee0)
+          : mark;
       if (!wrapper) {
         wrapper = doc.createElement("span");
         wrapper.className = "folia-punct";
       }
       if (offset > end) wrapper.append(text.slice(end, offset));
       if (open.test(glyph) && endsWord.test(before)) wrapper.append(pause(doc, `${shortPause}em`));
+      const span = doc.createElement("span");
       if (glyph === mark) {
-        const native = doc.createElement("span");
-        native.className = "folia-halt";
-        if (/[“”‘’]/.test(mark)) native.classList.add("folia-quote");
-        native.textContent = glyph;
-        wrapper.append(native);
-      } else wrapper.append(glyph);
+        span.className = "folia-halt";
+        if (/[“”‘’]/.test(mark)) span.classList.add("folia-quote");
+      } else {
+        span.className = "folia-half";
+      }
+      span.textContent = glyph;
+      wrapper.append(span);
       if (close.test(glyph) && (startsWord.test(after) || open.test(after[0]))) {
         wrapper.append(pause(doc, `${/[.?!]/.test(glyph) ? sentencePause : shortPause}em`));
       }

@@ -8,17 +8,17 @@ const script = (name: string) => readFileSync(`${import.meta.dir}/../src/theme/$
 
 test("fullwidth marks convert across inline runs without duplicating whitespace or crossing blocks", () => {
   const cases = [
-    ["甲，乙。丙？丁！戊：己；庚（辛）壬", "甲, 乙. 丙? 丁! 戊: 己; 庚 (辛) 壬"],
+    ["甲，乙。丙？丁！戊：己；庚（辛）壬", "甲, 乙. 丙? 丁! 戊: 己; 庚 （辛） 壬"],
     ["、 《》〈〉「」『』【】“”‘’——……", "、 《》 〈〉 「」 『』 【】 “” ‘’——……"],
-    ["（A）2，B。3： （甲）\t乙，\n丙！", "(A) 2, B. 3: (甲)\t乙,\n丙!"],
-    ["“（甲）。”「乙？！」丙：《书》；（注）", "“(甲).” 「乙?!」 丙: 《书》; (注)"],
-    ["甲［乙｛丙｝］丁～戊", "甲 [乙 {丙}] 丁~戊"],
-    ["甲《乙》：丙“丁”。戊（己），庚", "甲 《乙》: 丙 “丁”. 戊 (己), 庚"],
+    ["（A）2，B。3： （甲）\t乙，\n丙！", "（A） 2, B. 3: （甲）\t乙,\n丙!"],
+    ["“（甲）。”「乙？！」丙：《书》；（注）", "“（甲）.” 「乙?!」 丙: 《书》; （注）"],
+    ["甲［乙｛丙｝］丁～戊", "甲 ［乙 ｛丙｝］ 丁~戊"],
+    ["甲《乙》：丙“丁”。戊（己），庚", "甲 《乙》: 丙 “丁”. 戊 （己）, 庚"],
     ["甲，<em>《乙》</em>「<strong>丙</strong>」<a>丁</a>", "甲, 《乙》 「丙」 丁"],
-    ["a,b.1 (x)（（甲）），  乙", "a,b.1 (x)((甲)),  乙"],
-    ["甲，<br>乙。<em> </em>丙（丁）", "甲,乙. 丙 (丁)"],
-    ["<p>甲，</p><p>（乙）</p><p>丙</p>", "甲,(乙)丙"],
-    ...[...")）”’》」』】〉、]"].map(c => [`甲，${c}`, `甲,${c === "）" ? ")" : c}`]),
+    ["a,b.1 (x)（（甲）），  乙", "a,b.1 (x)（（甲））,  乙"],
+    ["甲，<br>乙。<em> </em>丙（丁）", "甲,乙. 丙 （丁）"],
+    ["<p>甲，</p><p>（乙）</p><p>丙</p>", "甲,（乙）丙"],
+    ...[...")）”’》」』】〉、]"].map(c => [`甲，${c}`, `甲,${c}`]),
   ];
   for (const [source, expected] of cases) {
     const root = documentFor(source).body;
@@ -39,25 +39,31 @@ test("fullwidth marks convert across inline runs without duplicating whitespace 
   }
 });
 
-test("maps all 32 fullwidth ASCII symbols, preserving fullwidth letters and numbers", () => {
+test("maps non-bracket fullwidth ASCII symbols to .folia-half and keeps brackets on .folia-halt", () => {
   const ascii = [...`!"#$%&'()*+,-./:;<=>?@[\\]^_\`{|}~`];
   const source = ascii.map(c => String.fromCharCode(c.charCodeAt(0) + 0xfee0)).join(" ");
+  const expected = ascii
+    .map(c => ("()[]{}".includes(c) ? String.fromCharCode(c.charCodeAt(0) + 0xfee0) : c))
+    .join(" ");
   const root = documentFor(`${source} Ａｚ０９。`).body;
   applyPunctuation(root, "halfwidth");
-  expect(root.textContent).toBe(`${ascii.join(" ")} Ａｚ０９.`);
+  expect(root.textContent).toBe(`${expected} Ａｚ０９.`);
+  expect([...root.querySelectorAll(".folia-halt")].map(el => el.textContent).join("")).toBe("（）［］｛｝");
+  expect(root.querySelectorAll(".folia-half")).toHaveLength(ascii.length - 6 + 1);
   expect(root.querySelector(".folia-pause")).toBeNull();
 });
 
 test("CJK brackets and enumeration use halt, with distinct clause and sentence pauses", () => {
-  const native = "、《》〈〉「」『』【】〔〕“”‘’";
-  const root = documentFor(`甲，乙。丙？丁！戊：己；庚、辛《壬》癸〈〉「」『』【】〔〕“”‘’——……`).body;
+  const native = "、（）［］｛｝《》〈〉「」『』【】〔〕“”‘’";
+  const root = documentFor(`甲，乙。丙？丁！戊：己；庚、辛（壬）［癸］｛子｝《丑》寅〈〉「」『』【】〔〕“”‘’——……`).body;
   applyPunctuation(root, "halfwidth");
   expect([...root.querySelectorAll(".folia-halt")].map(el => el.textContent).join("")).toBe(native);
+  expect([...root.querySelectorAll(".folia-half")].map(el => el.textContent).join("")).toBe(",.?!:;");
   expect(root.textContent!.endsWith("‘’——……")).toBe(true);
   const gaps = [...root.querySelectorAll<HTMLElement>(".folia-pause")];
   expect(gaps.map(el => el.style.getPropertyValue("--pause"))).toEqual([
     "0.25em", "0.5em", "0.5em", "0.5em", "0.25em", "0.25em", "0.25em",
-    ...Array(9).fill("0.25em"),
+    ...Array(12).fill("0.25em"),
   ]);
   expect(gaps.every(el => el.textContent === " ")).toBe(true);
 });
@@ -68,7 +74,7 @@ test("spacing crosses nested inline boundaries and treats math as opaque", () =>
   const original = body.innerHTML;
   const atom = body.querySelector(".katex");
   applyPunctuation(body, "halfwidth");
-  expect(body.textContent).toBe("甲, 乙 (式，。) 式，。 (注), 式，。. 式，。 《例》 式，。");
+  expect(body.textContent).toBe("甲, 乙 （式，。） 式，。 （注）, 式，。. 式，。 《例》 式，。");
   applyPunctuation(body, "fullwidth");
   expect(body.innerHTML).toBe(original);
   expect(body.querySelector(".katex")).toBe(atom);
@@ -129,8 +135,9 @@ test("refresh restores live atoms before punctuation changes and line reconstruc
       dataset.punctuation = style;
       api.refresh();
       const half = style === "halfwidth";
-      expect(p.textContent).toBe(half ? "甲, 乙式。 (丙) 丁. 《例》" : "甲，乙式。（丙）丁。《例》");
-      expect(p.querySelectorAll(".folia-halt")).toHaveLength(half ? 2 : 0);
+      expect(p.textContent).toBe(half ? "甲, 乙式。 （丙） 丁. 《例》" : "甲，乙式。（丙）丁。《例》");
+      expect(p.querySelectorAll(".folia-halt")).toHaveLength(half ? 4 : 0);
+      expect(p.querySelectorAll(".folia-half")).toHaveLength(half ? 2 : 0);
       expect(p.querySelector("[data-tex]")).toBe(atom);
       expect(!!p.querySelector(".folia-ts-line")).toBe(typeset !== "off");
       expect(document.querySelector("aside")!.textContent).toBe("侧，栏");
