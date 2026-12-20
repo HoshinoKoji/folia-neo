@@ -251,15 +251,17 @@ function registerMathPlugin(
     "fence",
     "math_block",
     (state: StateBlock, startLine: number, endLine: number, silent: boolean) => {
+      if (state.sCount[startLine] - state.blkIndent >= 4) return false;
+
       const startPos = state.bMarks[startLine] + state.tShift[startLine];
       const maxPos = state.eMarks[startLine];
       const firstLine = state.src.slice(startPos, maxPos).trim();
 
       if (!firstLine.startsWith("$$")) return false;
-      if (silent) return true;
 
       // Single-line $$ ... $$
       if (firstLine.length > 4 && firstLine.endsWith("$$")) {
+        if (silent) return true;
         const token = state.push("math_block", "div", 0);
         token.block = true;
         token.content = firstLine.slice(2, -2);
@@ -291,6 +293,7 @@ function registerMathPlugin(
       }
 
       if (!foundClose) return false;
+      if (silent) return true;
 
       const token = state.push("math_block", "div", 0);
       token.block = true;
@@ -299,6 +302,7 @@ function registerMathPlugin(
       state.line = nextLine + 1;
       return true;
     },
+    { alt: ["paragraph", "reference", "blockquote", "list"] },
   );
 
   // Inline math: $ ... $

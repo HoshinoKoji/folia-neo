@@ -697,4 +697,48 @@ describe("inline KaTeX punctuation line breaking", () => {
     expect(res.toc[1].html).toContain('class="katex"');
     expect(res.toc[2].text).toBe("2026年12月20日");
   });
+
+  test("renders display math blocks that immediately follow text in paragraphs, lists, and containers", () => {
+    const src = [
+      "段落后紧接单行公式：",
+      "$$a + b = c$$",
+      "后续正文。",
+      "",
+      "1. **泛函求值模型**：双线性泛函",
+      "   $$",
+      "   (u \\otimes v)(\\varphi, \\psi) := \\varphi(u)\\,\\psi(v) \\in F.",
+      "   $$",
+      "   典范同构",
+      "   $$",
+      "   \\begin{aligned}",
+      "   \\operatorname{Bil}(V^*, W^*; F)",
+      "     &\\cong \\operatorname{Hom}(V^*, W^{**}) \\\\",
+      "     &\\cong \\operatorname{Hom}(V^*, W),",
+      "   \\end{aligned}",
+      "   $$",
+      "   满足泛性质。",
+      "",
+      "::: note [容器内列表]",
+      "- 直极限：",
+      "  $$",
+      "  \\bigotimes_{i \\in I}{}' (V_i, e_i)",
+      "    := \\varinjlim_{J \\subset I} \\left(\\bigotimes_{i \\in J} V_i\\right).",
+      "  $$",
+      "  此时恢复为 $1$ 维。",
+      ":::",
+    ].join("\n");
+
+    const res = renderMarkdown(src, {
+      macros: defaultMacros,
+      filePath: "math-interrupt.md",
+    });
+
+    expect(res.warnings).toHaveLength(0);
+    expect(res.html).not.toContain("$$");
+    expect(res.html).not.toContain("katex-error");
+    expect(res.html.match(/class="math-block"/g)?.length).toBe(4);
+    expect(res.html).toContain("后续正文。");
+    expect(res.html).toContain("满足泛性质。");
+    expect(res.html).toContain("此时恢复为");
+  });
 });
