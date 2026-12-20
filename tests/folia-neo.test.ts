@@ -271,6 +271,8 @@ describe("End-to-end site build", () => {
     const stylesCss = readFileSync(join(result.outDir, "assets/styles.css"), "utf8");
     expect(stylesCss).not.toContain("Hoshino En Serif");
     expect(stylesCss).toContain("Folia En Serif");
+    expect(stylesCss).toContain('"Folia En Serif", "Folia Zh Serif", "EB Garamond"');
+    expect(stylesCss).toContain('"Folia En Serif", "Folia Zh Kai", "Folia Zh Serif"');
 
       const clientJs = readFileSync(join(result.outDir, "assets/client.js"), "utf8");
       expect(clientJs).toContain("folia-mode");
@@ -752,4 +754,83 @@ describe("inline KaTeX punctuation line breaking", () => {
     expect(res.html).toContain("满足泛性质。");
     expect(res.html).toContain("此时恢复为");
   });
+});
+
+describe("font subsetting", () => {
+  test("excludes CJK and fullwidth-shared punctuation from the English serif subset", async () => {
+    const siteRoot = makeTempDir("folia-font-subset-");
+    mkdirSync(join(siteRoot, "content"), { recursive: true });
+    writeFileSync(
+      join(siteRoot, "content/index.md"),
+      [
+        "---",
+        "title: 标点测试",
+        "---",
+        "中文“引号”、‘单引号’、《书名号》、〈夹注〉、破折号——省略号……间隔号 · 范围 201–212 与 Latin mācron。",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const res = await buildSite({
+      rootDir: siteRoot,
+      basePath: "/",
+      bustConfigCache: true,
+      skipFonts: false,
+    });
+    expect(res.warnings).toHaveLength(0);
+
+    const fontsCssPath = join(res.outDir, "assets/fonts.css");
+    const enWoff2 = join(res.outDir, "fonts/eb-garamond-regular.woff2");
+    const zhWoff2 = join(res.outDir, "fonts/source-han-serif-sc-regular.woff2");
+    if (!existsSync(fontsCssPath) || !existsSync(enWoff2)) {
+      // Source fonts are optional in minimal CI environments
+      return;
+    }
+
+    const fontsCss = readFileSync(fontsCssPath, "utf8");
+    expect(fontsCss).toContain("U+00A0-00B6, U+00B8-024F");
+    expect(fontsCss).toContain("U+2000-2013");
+    expect(fontsCss).not.toContain("U+2000-206F");
+
+    const check = Bun.spawnSync(
+      [
+        "uv",
+        "run",
+        "--no-project",
+        "--with",
+        "fonttools",
+        "--with",
+        "brotli",
+        "python",
+        "-c",
+        [
+          "import json, sys",
+          "from fontTools.ttLib import TTFont",
+          "en = set(TTFont(sys.argv[1]).getBestCmap())",
+          "zh = set(TTFont(sys.argv[2]).getBestCmap()) if sys.argv[2] else set()",
+          "excluded = [ord(c) for c in '·—―‘’“”•‥…‧《》〈〉']",
+          "kept = [ord(c) for c in 'Aaā–']",
+          "print(json.dumps({",
+          "  'leaked': [chr(cp) for cp in excluded if cp in en],",
+          "  'missing_en': [chr(cp) for cp in kept if cp not in en],",
+          "  'zh_has_cjk_punct': all(ord(c) in zh for c in '·—‘’“”…《》〈〉') if zh else True,",
+          "}))",
+        ].join("\n"),
+        enWoff2,
+        existsSync(zhWoff2) ? zhWoff2 : "",
+      ],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+
+    expect(check.exitCode).toBe(0);
+    const parsed = JSON.parse(check.stdout.toString("utf8")) as {
+      leaked: string[];
+      missing_en: string[];
+      zh_has_cjk_punct: boolean;
+    };
+    expect(parsed.leaked).toEqual([]);
+    expect(parsed.missing_en).toEqual([]);
+    expect(parsed.zh_has_cjk_punct).toBe(true);
+  }, 30_000);
 });

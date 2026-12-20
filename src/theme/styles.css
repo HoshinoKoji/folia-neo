@@ -59,12 +59,15 @@
   --diagram-border: #d4e0ee;
   --code-bg: #f3f6fb;
 
-  --font-serif: "Folia En Serif", "EB Garamond", "Folia Zh Serif",
+  --font-serif: "Folia En Serif", "Folia Zh Serif", "EB Garamond",
     "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", "STSong", Georgia, serif;
-  --font-zh-italic: "Folia Zh Kai", "LXGW WenKai", "Kaiti SC", "STKaiti",
-    "KaiTi", "BiauKai", "DFKai-SB", "AR PL UKai CN", "FangSong", "STFangsong",
-    "Folia Zh Serif", "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", serif;
-  --font-serif-italic: "Folia En Serif", "EB Garamond", var(--font-zh-italic), Georgia, serif;
+  --font-zh-italic: "Folia Zh Kai", "Folia Zh Serif", "LXGW WenKai", "Kaiti SC",
+    "STKaiti", "KaiTi", "BiauKai", "DFKai-SB", "AR PL UKai CN", "FangSong",
+    "STFangsong", "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", serif;
+  --font-serif-italic: "Folia En Serif", "Folia Zh Kai", "Folia Zh Serif",
+    "EB Garamond", "LXGW WenKai", "Kaiti SC", "STKaiti", "KaiTi", "BiauKai",
+    "DFKai-SB", "AR PL UKai CN", "FangSong", "STFangsong",
+    "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", Georgia, serif;
   --font-sans: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
     system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular,

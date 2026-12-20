@@ -12,16 +12,41 @@ from pathlib import Path
 from fontTools.subset import main as subset_main
 
 
-def run_subset(src: Path, dest: Path, text_file: Path, extra_unicodes: str = "") -> bool:
+# Western Latin + diacritics/macrons + non-CJK general punctuation.
+# Intentionally excludes CJK/fullwidth punctuation and shared codepoints that
+# render fullwidth in CJK serif fonts (· U+00B7, —/― U+2014-2015, ‘’ U+2018-2019,
+# “” U+201C-201D, • U+2022, ‥/…/‧ U+2025-2027, plus CJK brackets 《》〈〉 etc.)
+# so those punctuation marks always come from the CJK serif / Kaiti font.
+EN_UNICODE_RANGES = (
+    "U+0020-007E",
+    "U+00A0-00B6",
+    "U+00B8-024F",
+    "U+1E00-1EFF",
+    "U+2000-2013",
+    "U+2016-2017",
+    "U+201A-201B",
+    "U+201E-2021",
+    "U+2023-2024",
+    "U+2028-206F",
+)
+
+
+def run_subset(
+    src: Path,
+    dest: Path,
+    text_file: Path | None = None,
+    extra_unicodes: str = "",
+) -> bool:
     dest.parent.mkdir(parents=True, exist_ok=True)
     args = [
         str(src),
-        f"--text-file={text_file}",
         f"--output-file={dest}",
         "--flavor=woff2",
         "--layout-features=*",
         "--desubroutinize",
     ]
+    if text_file is not None:
+        args.append(f"--text-file={text_file}")
     if extra_unicodes:
         args.append(f"--unicodes={extra_unicodes}")
     try:
@@ -66,8 +91,10 @@ def main() -> int:
 
     rules: list[str] = []
 
-    # 1. EB Garamond (Latin + Greek + punctuation + extended Latin macrons for Latin notes)
-    latin_unicodes = "U+0020-007E,U+00A0-024F,U+1E00-1EFF,U+2000-206F"
+    # 1. EB Garamond (Latin + extended Latin macrons + Western punctuation only;
+    #    excludes CJK/fullwidth punctuation so Source Han Serif / Kaiti owns them)
+    latin_unicodes = ",".join(EN_UNICODE_RANGES)
+    latin_unicode_range = ", ".join(EN_UNICODE_RANGES)
     en_specs = [
         ("EBG-R-W400.ttf", ["EBG-R-W400.ttf", "EBGaramond-Regular.ttf", "EBGaramond[wght].ttf"], 400, "normal", "eb-garamond-regular.woff2"),
         ("EBG-It-W400.ttf", ["EBG-It-W400.ttf", "EBGaramond-Italic.ttf", "EBGaramond-Italic[wght].ttf"], 400, "italic", "eb-garamond-italic.woff2"),
@@ -79,7 +106,7 @@ def main() -> int:
         if not src:
             continue
         dest = out_dir / out_name
-        if run_subset(src, dest, text_file, extra_unicodes=latin_unicodes):
+        if run_subset(src, dest, text_file=None, extra_unicodes=latin_unicodes):
             rules.append(
                 f"""@font-face {{
   font-family: "Folia En Serif";
@@ -87,7 +114,7 @@ def main() -> int:
   font-weight: {weight};
   font-style: {style};
   font-display: swap;
-  unicode-range: U+0000-024F, U+1E00-1EFF, U+2000-206F;
+  unicode-range: {latin_unicode_range};
 }}"""
             )
 

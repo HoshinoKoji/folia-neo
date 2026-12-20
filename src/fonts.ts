@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { SiteConfig } from "./types.ts";
@@ -65,10 +65,12 @@ export function buildSubsetFonts(
   mkdirSync(cacheDir, { recursive: true });
   const uniqueChars = Array.from(new Set(corpusText)).sort().join("");
   const scriptPath = resolve(engineRoot, "scripts/subset-fonts.py");
-  const scriptMtime = existsSync(scriptPath) ? String(statSync(scriptPath).mtimeMs) : "0";
+  const scriptHash = existsSync(scriptPath)
+    ? createHash("sha256").update(readFileSync(scriptPath, "utf8")).digest("hex").slice(0, 16)
+    : "0";
 
   const cacheKey = createHash("sha256")
-    .update(JSON.stringify({ basePath: site.basePath, zhDir, enDir, zhKaiDir, scriptMtime, uniqueChars }))
+    .update(JSON.stringify({ basePath: site.basePath, zhDir, enDir, zhKaiDir, scriptHash, uniqueChars }))
     .digest("hex")
     .slice(0, 16);
 
