@@ -49,6 +49,32 @@ test("optical ink overhang counts only on justified lines", () => {
   expect(solve(text("abc academic"), 12)[0].flag).toBe(false);
 });
 
+test("punctuation glue uses local em widths, discards at breaks and never re-kerns halt", () => {
+  for (const pair of ["——", "……"]) {
+    expect(text(pair)[1]).toMatchObject({ penalty: Infinity, glue: { width: 0, stretch: 0, shrink: 0 } });
+  }
+  const boxes = tokenize([
+    { text: "甲.", em: 20 }, { pause: 0.5, em: 20 },
+    { text: "《", halt: true, em: 16 }, { text: "乙", em: 16 },
+    { text: "》", halt: true, em: 16 }, { text: "、", halt: true, em: 16 },
+    { pause: 0.25, em: 16 }, { text: "丙", em: 20 },
+  ], (s: string) => s === "." ? 5 : 16);
+  expect(boxes[2]).toMatchObject({ width: 8, glue: { type: "pause", width: 10 } });
+  expect(boxes[3].penalty).toBe(Infinity);
+  for (const i of [4, 5]) {
+    expect(boxes[i]).toMatchObject({
+      width: 8, hang: 4, penalty: Infinity, glue: { width: 0, stretch: 0, shrink: 0 },
+    });
+  }
+  expect(boxes[6].glue).toMatchObject({ type: "pause", width: 4 });
+  for (const mode of ["ragged", "justify"]) {
+    const lines = solve(boxes, 40, mode);
+    expect(lines.map((line: { start: number }) => line.start)).toEqual([0, 2, 6]);
+    expect(lines[1].width).toBe(mode === "ragged" ? 40 : 36);
+    expect(lines[2].width).toBe(16);
+  }
+});
+
 test("hyphenation respects syllables, minimum fragments and protected tokens", () => {
   expect(hyphenate("Typography")).toEqual([5, 7]);
   expect(hyphenate("academic")).toEqual([3]);

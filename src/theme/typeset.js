@@ -1,9 +1,12 @@
 (() => {
   "use strict";
 
-  const open = /^[（【《「『“‘〈〔(]$/u;
-  const close = /^[，。、；：！？）】》」』”’〉〕,.;:!?)]$/u;
-  const half = { "，": ",", "。": ".", "？": "?", "！": "!", "：": ":", "；": ";", "（": "(", "）": ")" };
+  const open = /^[（［｛【《「『“‘〈〔〖〘〚〝([{]$/u;
+  const close = /^[，。、；：！？）］｝】》」』”’〉〕〗〙〛〞〟,.;:!?)\]}]$/u;
+  // The four FFxx ranges omit fullwidth letters and numerals.
+  const marks = /[！-／：-＠［-｀｛-～。、【】《》「」『』“”‘’〈〉〔〕〖〗〘〙〚〛〝〞〟・]/gu;
+  const sentencePause = 0.5;
+  const shortPause = 0.25;
   const sources = new WeakMap();
   const content = ".prose,.page-header,.page-banner,.timeline-entry,.toc-link,.toc-item > a,.wikilink-popover";
   const excluded = [
@@ -14,41 +17,67 @@
   const block = "address,article,aside,blockquote,br,caption,dd,details,div,dl,dt,figcaption,figure,footer,h1,h2,h3,h4,h5,h6,header,hr,li,main,nav,ol,p,section,summary,table,td,th,tr,ul,.inline-note";
   const endsWord = /[\p{L}\p{N}\p{M}]$/u;
   const startsWord = /^[\p{L}\p{N}\p{M}]/u;
-  const startsOpening = /^[（【《「『“‘〈〔([{]/u;
+  function pause(doc, width) {
+    const gap = doc.createElement("span");
+    gap.className = "folia-pause";
+    gap.style.setProperty("--pause", width);
+    gap.textContent = " ";
+    return gap;
+  }
 
-  // Keep original text on the live nodes, independent of the line snapshots.
-  // Each inline run sees its neighbours' *source* edges, even across wrappers.
+  function convertRun(runs, i) {
+    const { node, text } = runs[i];
+    const doc = node.ownerDocument;
+    let wrapper, end = 0;
+    for (const match of text.matchAll(marks)) {
+      const mark = match[0], offset = match.index;
+      const before = offset ? text.slice(0, offset) : runs[i - 1]?.text || "";
+      const after = text.slice(offset + 1) || runs[i + 1]?.text || "";
+      const glyph = mark === "。" ? "." :
+        mark >= "！" ? String.fromCharCode(mark.charCodeAt(0) - 0xfee0) : mark;
+      if (!wrapper) {
+        wrapper = doc.createElement("span");
+        wrapper.className = "folia-punct";
+      }
+      if (offset > end) wrapper.append(text.slice(end, offset));
+      if (open.test(glyph) && endsWord.test(before)) wrapper.append(pause(doc, `${shortPause}em`));
+      if (glyph === mark) {
+        const native = doc.createElement("span");
+        native.className = "folia-halt";
+        if (/[“”‘’]/.test(mark)) native.classList.add("folia-quote");
+        native.textContent = glyph;
+        wrapper.append(native);
+      } else wrapper.append(glyph);
+      if (close.test(glyph) && (startsWord.test(after) || open.test(after[0]))) {
+        wrapper.append(pause(doc, `${/[.?!]/.test(glyph) ? sentencePause : shortPause}em`));
+      }
+      end = offset + 1;
+    }
+    if (wrapper) {
+      if (end < text.length) wrapper.append(text.slice(end));
+      sources.set(wrapper, node);
+      node.replaceWith(wrapper);
+    }
+  }
+
+  // Unwrap before scanning so neighbours always see source text, including
+  // when a template replaces just one part of a previously converted header.
   function applyPunctuation(root, style = document.documentElement.dataset.punctuation) {
     if (root.closest(excluded)) return;
-    const convert = style === "halfwidth";
+    for (const wrapper of root.querySelectorAll(".folia-punct")) {
+      const source = sources.get(wrapper);
+      if (source) wrapper.replaceWith(source);
+    }
+    if (style !== "halfwidth") return;
     let runs = [];
     function flush() {
-      for (const [i, { node, text }] of runs.entries()) {
-        if (!node) continue;
-        const result = text.replace(/[，。？！：；（）]/gu, (mark, offset) => {
-          if (mark === "（") {
-            const before = offset ? text.slice(0, offset) : runs[i - 1]?.text || "";
-            return endsWord.test(before) ? " (" : "(";
-          }
-          const after = text.slice(offset + 1) || runs[i + 1]?.text || "";
-          // A normal font space collapses and disappears at a native line
-          // break, and becomes discardable word glue in the line solver.
-          const gap = startsWord.test(after) || (mark !== "）" && startsOpening.test(after));
-          return half[mark] + (gap ? " " : "");
-        });
-        if (result !== text) sources.set(node, text);
-        if (node.data !== result) node.data = result;
-      }
+      for (let i = 0; i < runs.length; i++) if (runs[i].node) convertRun(runs, i);
       runs = [];
     }
     function walk(parent) {
       for (const node of parent.childNodes) {
         if (node.nodeType === 3) {
-          const text = sources.get(node) ?? node.data;
-          if (!convert) {
-            if (node.data !== text) node.data = text;
-            sources.delete(node);
-          } else if (text) runs.push({ node, text });
+          if (node.data) runs.push({ node, text: node.data });
         } else if (node.nodeType === 1) {
           if (node.matches(excluded)) {
             if (node.matches(".katex,[data-tex],code,kbd,samp") && !node.matches(".math-block,.katex-display,pre,div")) {
@@ -108,6 +137,7 @@
     function add(run, text, kind, hyphen = false) {
       const prev = boxes.at(-1);
       const em = run.em;
+      const narrow = run.halt || /^[()[\]{},.;:!?]$/.test(text);
       let type = "none", width = 0, stretch = 0, shrink = 0;
       let penalty = Infinity;
       if (prev) {
@@ -115,23 +145,26 @@
         if (hyphen) {
           penalty = 48;
         } else if (space) {
-          type = "word";
+          type = space.pause ? "pause" : "word";
           width = space.width;
-          stretch = width * 0.65;
-          shrink = width * 0.3;
+          if (!space.pause) {
+            stretch = width * 0.65;
+            shrink = width * 0.3;
+          }
           penalty = 0;
+        } else if ((left === "open" && prev.narrow) || (kind === "close" && narrow) ||
+                   (left === "dash" && kind === "dash")) {
+          // Neither stretch nor compress narrow marks, or split paired dashes.
+          penalty = Infinity;
         } else if ((left === "close" && ["open", "close"].includes(kind)) ||
                    (left === "open" && kind === "open")) {
           // Only fullwidth pairs have spare side bearings to compress.
-          if (!/[(),.;:!?]/.test(prev.text + text)) {
+          if (!prev.narrow && !narrow) {
             type = "kern";
             width = -0.25 * em;
             shrink = 0.2 * em;
           }
           penalty = 0;
-        } else if (prev.text === "(" || /^[,.;:!?)]$/.test(text)) {
-          // Keep narrow marks snug against the enclosed/preceding glyph.
-          penalty = Infinity;
         } else if ((left === "han" && ["latin", "atom"].includes(kind)) ||
                    (kind === "han" && ["latin", "atom"].includes(left))) {
           type = "mixed";
@@ -144,12 +177,12 @@
           shrink = 0.025 * em;
           penalty = 0;
         }
-        if (left === "open" || kind === "close" || /^[%\]}]$/.test(text) ||
-            /^[[{]$/.test(prev.text) || (left === "dash" && kind === "dash")) penalty = Infinity;
+        if (left === "open" || kind === "close" || text === "%") penalty = Infinity;
       }
-      const size = run.node ? run.width : measure(text, run);
+      // Canvas does not shape the CSS `halt` feature.
+      const size = run.node ? run.width : run.halt ? 0.5 * em : measure(text, run);
       boxes.push({
-        run, text, kind, width: size, penalty, hyphen,
+        run, text, kind, narrow, width: size, penalty, hyphen,
         hyphenWidth: hyphen ? measure("-", run) : 0,
         hang: kind === "close" ? Math.min(size / 2, em * 0.4) : text === "-" ? size / 2 : 0,
         glue: { type, width, stretch, shrink },
@@ -157,6 +190,10 @@
       space = null;
     }
     for (const run of runs) {
+      if (run.pause) {
+        space = { width: run.pause * run.em, pause: true };
+        continue;
+      }
       if (run.node) {
         add(run, "", "atom");
         continue;
@@ -279,9 +316,11 @@
       const em = parseFloat(style.fontSize);
       const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
       for (const node of parent.childNodes) {
-        if (node.nodeType === 3) runs.push({ path, font, em, text: node.data });
+        if (node.nodeType === 3) runs.push({ path, font, em, text: node.data, halt: parent.matches(".folia-halt") });
         else if (node.nodeType === 1) {
-          if (node.matches(".katex,[data-tex],code,.wikilink,sup,sub,kbd")) {
+          if (node.matches(".folia-pause")) {
+            runs.push({ em, pause: parseFloat(node.style.getPropertyValue("--pause")) });
+          } else if (node.matches(".katex,[data-tex],code,.wikilink,sup,sub,kbd")) {
             if (parent !== p && !snapshot.has(parent)) snapshot.set(parent, [...parent.childNodes]);
             runs.push({ path, em, node, width: node.getBoundingClientRect().width });
           } else if (!node.matches("a,strong,b,i,em,del,s,span,mark,u,small,abbr") ||
@@ -331,7 +370,9 @@
       path = run.path;
       if (i > line.start && glue.type !== "none") {
         const extra = adjustment(glue);
-        if (glue.type === "word" && !extra) {
+        if (glue.type === "pause") {
+          parents.at(-1).append(pause(document, `${glue.width}px`));
+        } else if (glue.type === "word" && !extra) {
           parents.at(-1).append(" ");
         } else if (glue.type === "word") {
           const space = span("space");
@@ -380,7 +421,7 @@
       const hyphen = span("hyphen");
       hyphen.style.marginRight = `${-line.hang}px`;
       parents.at(-1).append(hyphen);
-    } else if (boxes[line.end]?.glue.type === "word") el.append(" ");
+    } else if (["word", "pause"].includes(boxes[line.end]?.glue.type)) el.append(" ");
     return el;
   }
 

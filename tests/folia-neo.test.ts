@@ -366,6 +366,10 @@ describe("End-to-end site build", () => {
     expect(html).toContain('localStorage.getItem("folia-punctuation")');
     expect(html).toContain('data-punctuation-option="fullwidth">全角');
     expect(html).toContain('data-punctuation-option="halfwidth">半角');
+    const styles = readFileSync(join(res.outDir, "assets/styles.css"), "utf8");
+    expect(styles).toMatch(/\.folia-halt\s*\{[^}]*font-feature-settings:\s*"halt" 1/);
+    expect(styles).toMatch(/\.folia-pause\s*\{[^}]*word-spacing:\s*calc\(var\(--pause\) - 1ch\)/);
+    expect(existsSync(join(res.outDir, "assets/katex/fonts/KaTeX_Typewriter-Regular.woff2"))).toBe(true);
     expect(html).toContain('localStorage.getItem("folia-typeset")');
     expect(html).toMatch(/class="appearance-section">\s*<div class="appearance-label">实验性精排/);
     for (const option of ["off", "justify", "ragged"]) {

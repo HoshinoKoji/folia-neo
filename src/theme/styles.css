@@ -1512,6 +1512,31 @@ html:is([data-typeset="justify"], [data-typeset="ragged"]) .prose
   white-space: nowrap;
 }
 
+.folia-halt {
+  font-family: "Folia Zh Serif", "Source Han Serif SC", serif;
+  font-feature-settings: "halt" 1;
+  text-rendering: geometricPrecision;
+  text-spacing-trim: space-all;
+  letter-spacing: normal;
+}
+
+/* The Kai face can substitute proportional Western quotes for these glyphs. */
+.folia-halt.folia-quote {
+  font-style: normal;
+}
+
+/* A normal collapsible space, never a margin or an inline-block. Monospace
+   makes its advance exactly 1ch, so the total is independent of the face. */
+.folia-pause {
+  font-family: "KaTeX_Typewriter", monospace;
+  font-size: inherit;
+  font-style: normal;
+  font-weight: normal;
+  line-height: 0;
+  letter-spacing: normal;
+  word-spacing: calc(var(--pause) - 1ch);
+}
+
 .folia-ts-line {
   display: block;
   text-align: left;
