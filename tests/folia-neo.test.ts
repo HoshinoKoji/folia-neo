@@ -321,6 +321,7 @@ describe("End-to-end site build", () => {
   title: "Paper Notes",
   appearance: {
     surface: "paper",
+    typeset: "ragged",
     font: "sans",
     scale: "relaxed",
     mathTitle: "dot",
@@ -351,6 +352,15 @@ describe("End-to-end site build", () => {
 
     const html = readFileSync(join(res.outDir, "index.html"), "utf8");
     expect(html).toContain('data-surface="paper"');
+    expect(html).toContain('data-typeset="ragged" data-default-typeset="ragged"');
+    expect(html).toContain('localStorage.getItem("folia-typeset")');
+    expect(html).toMatch(/class="appearance-section">\s*<div class="appearance-label">实验性精排/);
+    for (const option of ["off", "justify", "ragged"]) {
+      expect(html).toContain(`data-typeset-option="${option}"`);
+    }
+    expect(html).toContain("data-typeset-stats");
+    expect(html).toMatch(/assets\/typeset\.js" defer>.*\s+<script src="\/assets\/client\.js" defer>/);
+    expect(readFileSync(join(res.outDir, "assets/typeset.js"), "utf8")).toContain("window.FoliaTypeset");
     expect(html).toContain('data-default-surface="paper"');
     expect(html).toContain('data-unit-callout="plain"');
     expect(html).toContain('data-unit-math="plain"');
@@ -436,6 +446,7 @@ describe("End-to-end site build", () => {
 
     const html = readFileSync(join(res.outDir, "index.html"), "utf8");
     expect(html).toContain('style="--font-size:18px"');
+    expect(html).toContain('data-typeset="off" data-default-typeset="off"');
     expect(html).toContain('data-font-size="18"');
     expect(html).toContain('data-default-font-size="18"');
     expect(html).toContain('data-unit-callout="tinted"');

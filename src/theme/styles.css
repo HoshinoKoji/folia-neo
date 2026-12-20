@@ -774,6 +774,21 @@ img {
   color: var(--fg-faint);
 }
 
+.typeset-beta {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  padding: 0.08em 0.5em;
+  border-radius: 1em;
+  font-size: 0.9em;
+  letter-spacing: normal;
+}
+
+[data-typeset-stats] {
+  font: 0.7rem var(--font-sans);
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+}
+
 .appearance-themes {
   display: flex;
   flex-direction: column;
@@ -1474,6 +1489,63 @@ img {
 
 .prose p {
   margin: 0 0 1.05em;
+}
+
+/* Native layout also needs a local scroll area for indivisible formulas. */
+html[data-typeset="off"] .prose p:has(.katex):not(:has(.katex-display)) {
+  overflow-x: auto;
+}
+
+/* Reserve ink room outside the measure but contain it within the page. */
+html:is([data-typeset="justify"], [data-typeset="ragged"]) .prose {
+  min-width: 0;
+  overflow-x: clip;
+  overflow-clip-margin: 0.55em;
+}
+
+html:is([data-typeset="justify"], [data-typeset="ragged"]) .prose
+  :is(p, li:not(.task-list-item)):not(:has(.folia-ts-line, .inline-note, button, input, textarea, select, img, .katex-display, p, ul, ol, div, blockquote, pre, table))
+  :is(code, .wikilink, .katex, sup, sub, kbd) {
+  white-space: nowrap;
+}
+
+.folia-ts-line {
+  display: block;
+  text-align: left;
+  white-space: nowrap;
+  text-autospace: no-autospace;
+  text-spacing-trim: space-all;
+  hyphens: none;
+}
+
+.folia-ts-line.folia-ts-emergency {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.folia-ts-line :is(code, .wikilink, .katex, sup, sub, kbd) {
+  display: inline-block;
+  box-sizing: border-box;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.folia-ts-emergency :is(code, .wikilink, .katex, sup, sub, kbd) {
+  overflow-x: auto;
+  vertical-align: middle;
+}
+
+.folia-ts-space {
+  display: inline-block;
+  white-space: pre;
+}
+
+.folia-ts-kern, .folia-ts-char, .folia-ts-mixed, .folia-ts-hang {
+  display: inline;
+}
+
+.folia-ts-hyphen::after {
+  content: "-";
 }
 
 .prose ul,

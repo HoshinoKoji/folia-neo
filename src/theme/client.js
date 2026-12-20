@@ -4,6 +4,8 @@
   const pageTheme = root.dataset.pageTheme || "";
   const defaultTheme = root.dataset.defaultTheme || "pastel";
   const defaultSurface = root.dataset.defaultSurface || "editorial";
+  const defaultTypeset = root.dataset.defaultTypeset || "off";
+  const typesetModes = new Set(["off", "justify", "ragged"]);
   const pageFont = root.dataset.pageFont || "";
   const defaultFont = root.dataset.defaultFont || "serif";
   const MIN_FONT_SIZE = 13;
@@ -759,6 +761,22 @@
     syncTemplateControls(currentTemplates);
   };
 
+  const applyTypeset = (mode) => {
+    root.dataset.typeset = typesetModes.has(mode) ? mode : defaultTypeset;
+    document.querySelectorAll("[data-typeset-option]").forEach((btn) => {
+      const active = btn.dataset.typesetOption === root.dataset.typeset;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+  };
+  document.querySelectorAll("[data-typeset-option]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applyTypeset(btn.dataset.typesetOption);
+      writePref("folia-typeset", root.dataset.typeset);
+    });
+  });
+  applyTypeset(readPref("folia-typeset"));
+  window.FoliaTypeset?.observe();
   applyTheme(pageTheme || readPref("folia-theme", "hoshino-theme") || defaultTheme);
   applyUnits(currentUnits);
   applyFont(pageFont || readPref("folia-font") || defaultFont);
@@ -872,6 +890,8 @@
     removePref("folia-theme");
     removePref("hoshino-theme");
     removePref("folia-surface");
+    removePref("folia-typeset");
+    applyTypeset(defaultTypeset);
     removePref("folia-units");
     removePref("folia-font");
     removePref("folia-font-size");
@@ -1035,6 +1055,7 @@
       mode: root.dataset.mode === "dark" ? "dark" : "light",
       appearance: {
         surface: matched === "custom" ? defaultSurface : matched,
+        typeset: root.dataset.typeset,
         units: {
           callout: currentUnits.callout,
           mathEnv: currentUnits.mathEnv,
@@ -1068,6 +1089,7 @@
       `defaultTheme: ${q(p.theme)},`,
       `appearance: {`,
       `  surface: ${q(p.appearance.surface)},`,
+      `  typeset: ${q(p.appearance.typeset)},`,
       `  units: {`,
       `    callout: ${q(u.callout)},`,
       `    mathEnv: ${q(u.mathEnv)},`,
@@ -1173,6 +1195,14 @@
       recognizedCount++;
     }
 
+    if (appObj.typeset !== undefined) {
+      if (!typesetModes.has(appObj.typeset)) {
+        showImportError("无效的精排模式 typeset");
+        return;
+      }
+      next.typeset = appObj.typeset;
+      recognizedCount++;
+    }
     if (appObj.surface !== undefined) {
       if (typeof appObj.surface !== "string" || !VALID_SURFACES.has(appObj.surface)) {
         showImportError("无效的版面模板 surface");
@@ -1333,6 +1363,10 @@
     if (next.theme) {
       writePref("folia-theme", next.theme);
       applyTheme(next.theme);
+    }
+    if (next.typeset) {
+      applyTypeset(next.typeset);
+      writePref("folia-typeset", next.typeset);
     }
     if (next.surface || next.units) {
       const baseUnits = next.surface

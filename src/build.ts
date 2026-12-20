@@ -603,6 +603,7 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
 
   // Copy engine theme assets, default mascot & favicon, and KaTeX self-hosted CSS + fonts
   cpSync(resolve(ENGINE_ROOT, "src/theme/styles.css"), join(outDir, "assets/styles.css"));
+  cpSync(resolve(ENGINE_ROOT, "src/theme/typeset.js"), join(outDir, "assets/typeset.js"));
   cpSync(resolve(ENGINE_ROOT, "src/theme/client.js"), join(outDir, "assets/client.js"));
   cpSync(
     resolve(ENGINE_ROOT, "assets/mascot-default.webp"),

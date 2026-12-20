@@ -1,5 +1,6 @@
 export type PageLayout = "doc" | "timeline" | "home";
 
+export type TypesetMode = "off" | "justify" | "ragged";
 export type SurfacePreset = "editorial" | "boxed" | "paper";
 export type CalloutSurfaceStyle = "editorial" | "boxed" | "tinted" | "plain";
 export type MathSurfaceStyle = "editorial" | "boxed" | "tinted" | "plain";
@@ -44,6 +45,7 @@ export interface RuntimeTemplateConfig {
 }
 
 export interface AppearanceDefaults {
+  typeset?: TypesetMode;
   /** Card & block presentation macro preset: "editorial" | "boxed" | "paper" */
   surface?: SurfacePreset;
   /** Per-unit presentation overrides on top of the surface preset */
@@ -61,6 +63,7 @@ export interface AppearanceDefaults {
 }
 
 export interface ResolvedAppearanceConfig {
+  typeset: TypesetMode;
   surface: SurfacePreset;
   units: Required<UnitSurfaceConfig>;
   font: FontPreset;

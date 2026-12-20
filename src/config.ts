@@ -117,6 +117,7 @@ export const defaultSiteConfig: SiteConfig = {
     { id: "parchment", label: "暖纸书卷", swatch: ["#6d5a47", "#a6564b"] },
   ],
   appearance: {
+    typeset: "off",
     surface: "editorial",
     units: { ...SURFACE_PRESET_UNITS.editorial },
     font: "serif",
@@ -257,6 +258,8 @@ export async function loadSiteConfig(
     basePath: normalizeBasePath(envBase),
     themes: userCfg.themes ?? defaultSiteConfig.themes,
     appearance: {
+      typeset: userCfg.appearance?.typeset === "justify" || userCfg.appearance?.typeset === "ragged"
+        ? userCfg.appearance.typeset : defaultSiteConfig.appearance.typeset,
       surface: resolvedSurface,
       units: resolveUnitSurfaces(resolvedSurface, userCfg.appearance?.units),
       font: userCfg.appearance?.font ?? defaultSiteConfig.appearance.font,
