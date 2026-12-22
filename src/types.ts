@@ -129,6 +129,7 @@ export interface SiteConfig {
   fonts: {
     zhSerifSource?: string;
     enSerifDir?: string;
+    jpSerifDir?: string;
     /** Optional CJK Kaiti font directory (e.g. LXGW WenKai) used for Chinese italics instead of faux-slanted serif */
     zhKaiDir?: string;
   };
@@ -140,6 +141,7 @@ export type UserSiteConfig = Partial<Omit<SiteConfig, "fonts" | "appearance">> &
 };
 
 export interface PageFrontmatter {
+  lang?: string;
   title: string;
   subtitle?: string;
   description?: string;
@@ -280,6 +282,7 @@ export interface PageRecord {
   childPages: ChildPageSummary[];
   wordCount: number;
   hasInlineNotes: boolean;
+  hasRuby: boolean;
   encrypted: boolean;
   wasSealed: boolean;
 }
@@ -292,6 +295,7 @@ export interface EncryptedPagePayload {
   tags?: string[];
   wordCount: number;
   hasInlineNotes: boolean;
+  hasRuby: boolean;
   bannerCaption?: string;
   backlinksHtml?: string;
 }

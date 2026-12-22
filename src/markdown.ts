@@ -6,6 +6,7 @@ import type StateInline from "markdown-it/lib/rules_inline/state_inline.mjs";
 import type Token from "markdown-it/lib/token.mjs";
 import { parseDiagramInfo, renderDiagramBlock } from "./cetz.ts";
 import { registerComponentsPlugin } from "./components/index.ts";
+import { parseRuby, stripRuby } from "./ruby.ts";
 import type { AnchorTarget, CustomCalloutConfig, TocItem } from "./types.ts";
 
 export interface RenderMarkdownOptions {
@@ -29,6 +30,7 @@ export interface RenderMarkdownResult {
   anchors: AnchorTarget[];
   outboundLinks: { targetId: string; fromAnchor?: string; fromLabel?: string }[];
   hasInlineNotes: boolean;
+  hasRuby: boolean;
   warnings: string[];
 }
 
@@ -309,14 +311,22 @@ function registerMathPlugin(
   md.inline.ruler.after("escape", "math_inline", (state: StateInline, silent: boolean) => {
     const start = state.pos;
     if (state.src.charCodeAt(start) !== 0x24 /* $ */) return false;
-    if (state.src.charCodeAt(start + 1) === 0x24) return false; // $$ handled as block
+    // Display delimiters embedded in a paragraph never reach the block rule.
+    if (state.src.charCodeAt(start + 1) === 0x24) {
+      const end = state.src.indexOf("$$", start + 2);
+      if (end < 0 || end + 2 > state.posMax) return false;
+      if (!silent) state.push("math_inline", "span", 0).content = state.src.slice(start + 2, end);
+      state.pos = end + 2;
+      return true;
+    }
 
     const prevChar = start > 0 ? state.src[start - 1] : "";
     if (prevChar === "\\") return false;
 
     let pos = start + 1;
-    // Do not treat "$ 100" currency spacing as inline math
-    if (pos < state.posMax && /\s/.test(state.src[pos])) return false;
+    // Retain the currency heuristic, but allow spaced TeX groups such as $ {x|y} $.
+    const spacedGroup = /^\s*\{/.test(state.src.slice(pos, state.posMax));
+    if (!spacedGroup && pos < state.posMax && /\s/.test(state.src[pos])) return false;
 
     while (pos < state.posMax) {
       const ch = state.src.charCodeAt(pos);
@@ -326,7 +336,7 @@ function registerMathPlugin(
       }
       if (ch === 0x24 /* $ */) {
         // Avoid matching before a space right inside closing $
-        if (pos > start + 1 && !/\s/.test(state.src[pos - 1])) {
+        if (pos > start + 1 && (spacedGroup || !/\s/.test(state.src[pos - 1]))) {
           const content = state.src.slice(start + 1, pos);
           // Heuristic: avoid "$10 ... $20" currency pair when purely digits at start
           if (/^\d+(?:\.\d+)?\s/.test(content) && !/[\\_^={}]/.test(content)) {
@@ -563,7 +573,7 @@ export function renderInlineMathPreview(
 
 function extractInlinePlainText(inlineTok: Token, preserveMath = false): string {
   if (!inlineTok.children || inlineTok.children.length === 0) {
-    return inlineTok.content
+    return stripRuby(inlineTok.content)
       .replace(/\{#[a-zA-Z0-9_-]+\}/g, "")
       .replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g, "$2")
       .replace(/\[\[#?([^\]]+)\]\]/g, "$1")
@@ -574,6 +584,7 @@ function extractInlinePlainText(inlineTok: Token, preserveMath = false): string 
   for (const child of inlineTok.children) {
     switch (child.type) {
       case "text":
+      case "folia_ruby":
       case "code_inline":
         parts.push(child.content);
         break;
@@ -894,6 +905,30 @@ export function renderMarkdown(
     hasInlineNotes = true;
   });
 
+  md.inline.ruler.before("link", "folia_ruby", (state, silent) => {
+    const ruby = parseRuby(state.src, state.pos);
+    if (!ruby || state.pos + ruby.length > state.posMax) return false;
+    if (!silent) {
+      const token = state.push("folia_ruby", "ruby", 0);
+      token.content = ruby.base;
+      token.meta = ruby.readings;
+    }
+    state.pos += ruby.length;
+    return true;
+  });
+  md.renderer.rules.folia_ruby = (tokens, idx) => {
+    const base = tokens[idx].content;
+    const readings: string[] = tokens[idx].meta;
+    const lang = readings.some(r => /[\u3040-\u30ff]/.test(r)) ? ' lang="ja"' : "";
+    const pair = (text: string, reading: string) =>
+      `${escapeHtml(text)}<rp>(</rp><rt>${escapeHtml(reading)}</rt><rp>)</rp>`;
+    const chars = [...base];
+    const inner = readings.length > 1 && readings.length === chars.length
+      ? chars.map((char, i) => pair(char, readings[i])).join("")
+      : pair(base, readings.join(""));
+    return `<ruby class="folia-ruby"${lang}>${inner}</ruby>`;
+  };
+
   // Inline wikilink [[target]] or [[target|label]]
   md.inline.ruler.before("link", "wikilink", (state: StateInline, silent: boolean) => {
     const start = state.pos;
@@ -1012,7 +1047,7 @@ export function renderMarkdown(
           md.inline.parse(inlineTok.content, md, env, inlineTok.children);
         }
 
-        const plainText = inlineTok.content
+        const plainText = stripRuby(inlineTok.content)
           .replace(/\$[^$]+\$/g, (m) => m.slice(1, -1))
           .replace(/[*_`]/g, "")
           .trim();
@@ -1189,6 +1224,7 @@ export function renderMarkdown(
     anchors,
     outboundLinks,
     hasInlineNotes,
+    hasRuby: /<ruby(?=[\s>])/i.test(html),
     warnings,
   };
 }

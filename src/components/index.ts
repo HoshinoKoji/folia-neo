@@ -1,6 +1,9 @@
 import type MarkdownIt from "markdown-it";
 import type StateBlock from "markdown-it/lib/rules_block/state_block.mjs";
 import type { CustomCalloutConfig } from "../types.ts";
+import { stripRuby } from "../ruby.ts";
+
+const lyricsNames = ["lyrics", "lyric", "song"];
 
 export interface ComponentMeta {
   name: string;
@@ -93,7 +96,7 @@ function stripContainerMarkdown(lines: string[]): string {
   return lines
     .filter((line) => !/^\s*:{3,}/.test(line) && !/^\s*```/.test(line))
     .map((line) =>
-      line
+      stripRuby(line)
         .replace(/^\s{0,3}#{1,6}\s+/, "")
         .replace(/^\s*>\s?/, "")
         .replace(/^\s*(?:[-*+]|\d+\.)\s+(?:\[[ xX]\]\s+)?/, ""),
@@ -190,6 +193,7 @@ function parseContainerHeader(raw: string): ComponentMeta | null {
 
   for (const token of rest.split(/\s+/).filter(Boolean)) {
     if (
+      (lyricsNames.includes(name) && ["ja", "zh", "en"].includes(token)) ||
       token === "collapsed" ||
       token === "open" ||
       token === "compact" ||
@@ -288,6 +292,30 @@ function renderCalloutClose(meta: ComponentMeta): string {
  * Add a new entry here to support custom fenced containers like `::: my-widget`.
  */
 export const componentRegistry: ComponentDefinition[] = [
+  {
+    names: lyricsNames,
+    renderOpen({ flags, title, id }) {
+      const collapsed = flags.has("collapsed");
+      const lang = flags.has("zh") ? "zh" : flags.has("en") ? "en" : "ja";
+      const header = collapsed ? "summary" : "header";
+      const toggle = '<button class="lyrics-ruby-toggle" type="button" data-lyrics-ruby-toggle aria-pressed="false">注音</button>';
+      return `<${collapsed ? "details" : "section"} class="widget-lyrics${flags.has("compact") ? " compact" : ""}" lang="${lang}"${id ? ` id="${id}"` : ""}>` +
+        `<${header} class="lyrics-header"><span>${escapeHtml(title ?? "Lyrics")}</span>${toggle}</${header}>\n`;
+    },
+    renderClose: meta => meta.flags.has("collapsed") ? "</details>\n" : "</section>\n",
+  },
+  {
+    names: ["ja"],
+    renderOpen({ flags, title, id }) {
+      const collapsed = flags.has("collapsed");
+      const surface = resolveCardSurfaceFlag(flags);
+      const header = collapsed ? "summary" : "div";
+      const heading = title || collapsed
+        ? `<${header} class="widget-card-title">${escapeHtml(title ?? "日本語")}</${header}>` : "";
+      return `<${collapsed ? "details" : "section"} class="widget-ja widget-card${surface ? ` widget-card-style-${surface}` : ""}" lang="ja"${id ? ` id="${id}"` : ""}>${heading}<div class="widget-card-body">\n`;
+    },
+    renderClose: meta => meta.flags.has("collapsed") ? "</div></details>\n" : "</div></section>\n",
+  },
   // 1. Callout / AI Note cards (supports `collapsed`, `top`, `left`)
   {
     names: Object.keys(CALLOUT_LABELS),
@@ -561,14 +589,18 @@ export function registerComponentsPlugin(
       }
 
       let preparedMeta = meta;
-      if (def.prepare) {
+      const book = lyricsNames.includes(meta.name) || meta.name === "ja";
+      if (def.prepare || (book && meta.id && onRegisterAnchor)) {
         const innerLines: string[] = [];
         for (let ln = startLine + 1; ln < nextLine; ln++) {
           innerLines.push(state.src.slice(state.bMarks[ln] + state.tShift[ln], state.eMarks[ln]));
         }
         const excerpt = extractPlainExcerpt(innerLines, 180);
         const excerptMath = extractMathExcerpt(innerLines, 180);
-        preparedMeta = def.prepare(meta, excerpt, excerptMath);
+        if (def.prepare) preparedMeta = def.prepare(meta, excerpt, excerptMath);
+        else if (meta.id) onRegisterAnchor?.({
+          id: meta.id, label: meta.title ?? meta.id, kind: meta.name, excerpt, excerptMath,
+        });
       }
 
       const oldParent = state.parentType;
@@ -595,6 +627,19 @@ export function registerComponentsPlugin(
       return true;
     },
   );
+
+  md.core.ruler.after("inline", "lyrics_breaks", state => {
+    let depth = 0;
+    for (const token of state.tokens) {
+      if (token.type === "folia_container_open" || token.type === "folia_container_close") {
+        if (lyricsNames.includes(token.meta.meta.name)) depth += token.nesting;
+      } else if (depth && token.type === "inline") {
+        for (const child of token.children ?? []) {
+          if (child.type === "softbreak") child.type = "hardbreak";
+        }
+      }
+    }
+  });
 
   md.renderer.rules.folia_container_open = (tokens, idx) => {
     const { def, meta } = tokens[idx].meta as {

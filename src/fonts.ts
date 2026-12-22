@@ -43,6 +43,7 @@ export function buildSubsetFonts(
   outDir: string,
   cacheDir: string,
   corpusText: string,
+  jpCorpusText = "",
 ): boolean {
   const home = homedir();
   const zhDir = resolveFirstExistingDir(site.fonts.zhSerifSource, [
@@ -58,19 +59,27 @@ export function buildSubsetFonts(
     join(home, ".fonts/LXGW"),
   ]);
 
-  if (!zhDir && !enDir && !zhKaiDir) {
+  const jpDir = resolveFirstExistingDir(site.fonts.jpSerifDir, [
+    join(home, ".local/share/fonts/source-han-serif-jp"),
+    join(home, ".fonts/SourceHanJP"),
+    join(home, ".fonts/SourceHan"),
+  ]);
+  if (!zhDir && !enDir && !zhKaiDir && !(jpDir && jpCorpusText)) {
     return false;
   }
 
   mkdirSync(cacheDir, { recursive: true });
   const uniqueChars = Array.from(new Set(corpusText)).sort().join("");
+  const jpUniqueChars = Array.from(new Set(jpCorpusText)).sort().join("");
+  const jpCharsetFile = join(cacheDir, "jp-charset.txt");
+  if (jpUniqueChars) writeFileSync(jpCharsetFile, jpUniqueChars, "utf8");
   const scriptPath = resolve(engineRoot, "scripts/subset-fonts.py");
   const scriptHash = existsSync(scriptPath)
     ? createHash("sha256").update(readFileSync(scriptPath, "utf8")).digest("hex").slice(0, 16)
     : "0";
 
   const cacheKey = createHash("sha256")
-    .update(JSON.stringify({ basePath: site.basePath, zhDir, enDir, zhKaiDir, scriptHash, uniqueChars }))
+    .update(JSON.stringify({ basePath: site.basePath, zhDir, enDir, zhKaiDir, jpDir, scriptHash, uniqueChars, jpUniqueChars }))
     .digest("hex")
     .slice(0, 16);
 
@@ -102,6 +111,7 @@ export function buildSubsetFonts(
     site.basePath,
   ];
   if (zhDir) args.push("--zh-dir", zhDir);
+  if (jpDir && jpUniqueChars) args.push("--jp-dir", jpDir, "--jp-text-file", jpCharsetFile);
   if (enDir) args.push("--en-dir", enDir);
   if (zhKaiDir) args.push("--zh-kai-dir", zhKaiDir);
 

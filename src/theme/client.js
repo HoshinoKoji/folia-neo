@@ -124,6 +124,27 @@
     }, 1600);
   };
 
+  // Delegate card controls so unlocked lyrics work without rebinding.
+  const rubyToggle = document.getElementById("ruby-toggle");
+  const setRubyHidden = hidden => {
+    document.body.classList.toggle("ruby-hidden", hidden);
+    rubyToggle?.setAttribute("aria-pressed", String(hidden));
+  };
+  setRubyHidden(readPref("folia-ruby-hidden") === "true");
+  rubyToggle?.addEventListener("click", () => {
+    const hidden = !document.body.classList.contains("ruby-hidden");
+    setRubyHidden(hidden);
+    writePref("folia-ruby-hidden", String(hidden));
+  });
+  document.addEventListener("click", event => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest("[data-lyrics-ruby-toggle]");
+    const card = button?.closest(".widget-lyrics");
+    if (!card) return;
+    event.preventDefault(); // Don't toggle the surrounding summary.
+    button.setAttribute("aria-pressed", String(card.classList.toggle("ruby-hidden")));
+  });
+
   // 1. Dark / Light mode persistence
   const savedMode = readPref("folia-mode", "hoshino-mode");
   const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;

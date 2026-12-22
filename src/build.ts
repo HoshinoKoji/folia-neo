@@ -13,6 +13,7 @@ import {
 import { buildSubsetFonts, copyKatexAssets } from "./fonts.ts";
 import { resolveMacrosForFile } from "./macros.ts";
 import { renderInlineMathPreview, renderMarkdown } from "./markdown.ts";
+import { stripRuby } from "./ruby.ts";
 import { renderBacklinksHtml, renderPageHtml, renderTocListItemsHtml } from "./theme/layout.ts";
 import type {
   AnchorTarget,
@@ -121,7 +122,7 @@ function computeSlugAndUrl(relPath: string, basePath: string): {
 }
 
 function stripToPlainText(md: string): string {
-  return md
+  return stripRuby(md)
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/\$\$[\s\S]*?\$\$/g, " ")
     .replace(/\$[^$\n]+\$/g, " ")
@@ -133,6 +134,25 @@ function stripToPlainText(md: string): string {
     .replace(/[#>*_`~]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+export function collectJapaneseCorpus(pages: Pick<PageRecord, "frontmatter" | "html">[]): string {
+  const chunks: string[] = [];
+  for (const { frontmatter, html } of pages) {
+    const wholePage = frontmatter.lang === "ja";
+    if (wholePage) {
+      chunks.push(frontmatter.title, frontmatter.subtitle ?? "", frontmatter.description ?? "",
+        frontmatter.bannerCaption ?? "", ...(frontmatter.tags ?? []));
+    } else if (!/lang\s*=/i.test(html)) continue;
+    // Match rendered language boundaries, including raw HTML and nested books.
+    new HTMLRewriter().on(wholePage ? "article" : '[lang="ja"]', {
+      text(chunk) { chunks.push(chunk.text); },
+    }).transform(wholePage ? `<article>${html}</article>` : html);
+  }
+  const text = chunks.join("").trim();
+  if (!text) return "";
+  const kana = Array.from({ length: 0xc0 }, (_, i) => String.fromCharCode(0x3040 + i)).join("");
+  return text + kana + "、。ー・々「」『』！？…";
 }
 
 function countWords(text: string): number {
@@ -378,6 +398,7 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
       childPages: [],
       wordCount: countWords(plainText),
       hasInlineNotes: pass1.hasInlineNotes,
+      hasRuby: pass1.hasRuby,
       encrypted,
       wasSealed,
     });
@@ -406,6 +427,7 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
     page.outboundLinks = res.outboundLinks;
     page.anchors = res.anchors;
     page.hasInlineNotes = res.hasInlineNotes;
+    page.hasRuby = res.hasRuby;
     warnings.push(...res.warnings);
 
     // Refresh anchorIndex with Pass 2 anchors that carry KaTeX-rendered preview HTML
@@ -729,16 +751,17 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
       (p) =>
         `${p.frontmatter.title} ${p.frontmatter.subtitle ?? ""} ${(p.frontmatter.tags ?? []).join(" ")} ${p.plainText}`,
     ),
-    "标点风格全角半角",
+    "标点风格全角半角注音",
     "已加密笔记输入口令解锁阅读重新锁定口令错误正在解密记住本次会话显示隐藏密钥",
     // Keep CJK halt punctuation and Source Han Serif ASCII punctuation in the subset.
     "（）［］｛｝、【】《》「」『』“”‘’〈〉〔〕〖〗〘〙〚〛〝〞〟·・——……!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~",
     "本页目录导览搜索输入关键词匹配笔记夹注色板外观版面模板书页卡片论文衬线无紧中宽留白中点括号恢复默认配置情景预设柔雾拉丁手稿英式现代编号标签眉标证毕符日期格式复制导入应用关闭点分中文柔雾粉蓝经典藏青暖纸书卷上一篇下一篇引用了本页的记录脚注展开收起日志定理引理命题推论定义注记例证明复制已复制按月份跳转切换倒序正序共条记录章节回到顶部正文字号按单元拆调样式提示卡片数学环境时间线通用容器双链色条边框仅底色无底色流式顶线下划线子页面含篇目录",
   ].join("\n");
 
+  const jpCorpus = opts.skipFonts ? "" : collectJapaneseCorpus(pages);
   const hasCustomFontsCss = opts.skipFonts
     ? false
-    : buildSubsetFonts(ENGINE_ROOT, site, outDir, cacheDir, corpus);
+    : buildSubsetFonts(ENGINE_ROOT, site, outDir, cacheDir, corpus, jpCorpus);
 
   // Build automatic home directory cards for layout: home (shows top-level docs & folder indices cleanly)
   const homeCardItems: {
@@ -838,6 +861,7 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
           : {}),
         wordCount: page.wordCount,
         hasInlineNotes: page.hasInlineNotes,
+        hasRuby: page.hasRuby,
         ...(page.frontmatter.bannerCaption ? { bannerCaption: page.frontmatter.bannerCaption } : {}),
         ...(page.backlinks.length > 0 ? { backlinksHtml: renderBacklinksHtml(page.backlinks) } : {}),
       };

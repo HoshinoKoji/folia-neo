@@ -13,6 +13,7 @@
   const sources = new WeakMap();
   const content = ".prose,.page-header,.page-banner,.timeline-entry,.toc-link,.toc-item > a,.wikilink-popover";
   const excluded = [
+    "ruby,rt,rp,.widget-lyrics",
     "code,pre,kbd,samp,.katex,.katex-display,script,style,svg,textarea,input,[data-tex]",
     "button,select,label,[role=button],[role=dialog],[contenteditable]",
     ".appearance-panel,.timeline-toolbar,.home-grid,.subpages-panel,.breadcrumbs,.vault-gate",
@@ -87,7 +88,7 @@
           if (node.data) runs.push({ node, text: node.data });
         } else if (node.nodeType === 1) {
           if (node.matches(excluded)) {
-            if (node.matches(".katex,[data-tex],code,kbd,samp") && !node.matches(".math-block,.katex-display,pre,div")) {
+            if (node.matches("ruby,.katex,[data-tex],code,kbd,samp") && !node.matches(".math-block,.katex-display,pre,div")) {
               runs.push({ text: "x" }); // opaque inline atom
             } else flush();
           } else if (node.matches(block)) {
@@ -310,7 +311,7 @@
 
   function readParagraph(p) {
     if (p.matches(".task-list-item") ||
-        p.closest("pre,table,button,.inline-note,[contenteditable],nav,.home-grid,.subpages-panel,.timeline-toolbar") ||
+        p.closest("ruby,rt,rp,.widget-lyrics,pre,table,button,.inline-note,[contenteditable],nav,.home-grid,.subpages-panel,.timeline-toolbar") ||
         p.querySelector(".inline-note,.inline-note-trigger,.katex-display,button,input,textarea,select,img,table,pre,[contenteditable],p,ul,ol,div,blockquote,hr,h1,h2,h3,h4,h5,h6,figure,details,section,article,aside,header,footer")) return;
     const css = getComputedStyle(p);
     const target = p.getBoundingClientRect().width - parseFloat(css.paddingLeft) -
@@ -327,7 +328,7 @@
         else if (node.nodeType === 1) {
           if (node.matches(".folia-pause")) {
             runs.push({ em, pause: parseFloat(node.style.getPropertyValue("--pause")) });
-          } else if (node.matches(".katex,[data-tex],code,.wikilink,sup,sub,kbd")) {
+          } else if (node.matches("ruby,.katex,[data-tex],code,.wikilink,sup,sub,kbd")) {
             if (parent !== p && !snapshot.has(parent)) snapshot.set(parent, [...parent.childNodes]);
             runs.push({ path, em, node, width: node.getBoundingClientRect().width });
           } else if (!node.matches("a,strong,b,i,em,del,s,span,mark,u,small,abbr") ||

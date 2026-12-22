@@ -59,6 +59,10 @@
   --diagram-border: #d4e0ee;
   --code-bg: #f3f6fb;
 
+  --font-jp-serif: "Folia En Serif", "Folia Jp Serif", "Source Han Serif JP", "Noto Serif JP",
+    "Hiragino Mincho ProN", "Yu Mincho", var(--font-serif);
+  --font-jp-sans: "Inter", "Source Han Sans JP", "Noto Sans JP", "Hiragino Kaku Gothic ProN",
+    "Yu Gothic", var(--font-sans);
   --font-serif: "Folia En Serif", "Folia Zh Serif", "EB Garamond",
     "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", "STSong", Georgia, serif;
   --font-zh-italic: "Folia Zh Kai", "Folia Zh Serif", "LXGW WenKai", "Kaiti SC",
@@ -1492,6 +1496,91 @@ img {
 
 .prose p {
   margin: 0 0 1.05em;
+}
+
+/* Japanese language boundaries inherit through prose, leaving code and math their own faces. */
+:is(.prose, [lang], ruby, .widget-card-title, em, .folia-half, .folia-halt):lang(ja) {
+  font-family: var(--font-jp-serif);
+}
+[data-font="sans"] :is(.prose, [lang], ruby, .widget-card-title, em, .folia-half, .folia-halt):lang(ja) {
+  font-family: var(--font-jp-sans);
+}
+.prose :is(p, li):has(ruby) { line-height: 2.2; }
+ruby {
+  ruby-align: center;
+  white-space: nowrap;
+}
+rt {
+  font-size: 0.56em;
+  line-height: 1;
+  font-weight: 400;
+  letter-spacing: normal;
+  color: var(--fg-muted);
+}
+rt, rp {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.ruby-hidden :is(rt, rp) { visibility: hidden; }
+#ruby-toggle[hidden] { display: none; }
+.widget-lyrics {
+  margin: 1.8em 0;
+  padding: 1.1em clamp(1em, 5%, 2.5em);
+  border-block: 1px solid var(--border-strong);
+  background: linear-gradient(110deg, var(--primary-soft), transparent 70%);
+  line-height: 2.2;
+}
+.lyrics-header {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  color: var(--primary-deep);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.6;
+}
+summary.lyrics-header, .widget-ja > summary {
+  cursor: pointer;
+  list-style: none;
+}
+summary.lyrics-header::-webkit-details-marker,
+.widget-ja > summary::-webkit-details-marker { display: none; }
+summary.lyrics-header::before { content: "▸"; }
+details[open] > summary.lyrics-header::before { content: "▾"; }
+.lyrics-ruby-toggle {
+  margin-inline-start: auto;
+  flex: none;
+  cursor: pointer;
+  padding: 0.25em 0.8em;
+  border-radius: 2em;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  font: 0.78rem var(--font-sans);
+  color: var(--fg-muted);
+}
+.lyrics-ruby-toggle:hover, .lyrics-ruby-toggle[aria-pressed="true"],
+#ruby-toggle[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+.widget-lyrics > p { margin: 1.25em 0 0; }
+.widget-lyrics.compact { padding-block: 0.65em; }
+.widget-lyrics.compact > p { margin-top: 0.6em; }
+.prose .widget-lyrics blockquote {
+  margin: 0.15em 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  font-size: 0.88em;
+  line-height: 1.65;
+}
+.widget-lyrics blockquote p { margin: 0; }
+@media print {
+  .lyrics-ruby-toggle, #ruby-toggle { display: none; }
+  .widget-lyrics { background: none; padding-inline: 0; }
+  .widget-lyrics > p { break-inside: avoid; }
+  .widget-lyrics blockquote { break-before: avoid; }
 }
 
 /* Native layout also needs a local scroll area for indivisible formulas. */

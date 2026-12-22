@@ -684,6 +684,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
         <kbd>/</kbd>
       </button>
       ${notesToggleHtml}
+      ${isEncrypted || page.hasRuby ? `<button class="icon-btn" id="ruby-toggle" type="button" aria-pressed="false" title="隐藏或显示注音"${isEncrypted ? " hidden" : ""}>注音</button>` : ""}
       <div class="theme-picker">
         <button class="icon-btn" id="theme-toggle" type="button" aria-expanded="false" title="外观与排版模板">外观</button>
         ${appearancePanelHtml}
@@ -706,7 +707,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
       <div class="article-container">
         ${headerHtml}
         ${mobileTocHtml}
-        <div class="prose">
+        <div class="prose"${fm.lang ? ` lang="${escapeHtml(fm.lang)}"` : ""}>
           ${proseContentHtml}
         </div>
         ${subpagesHtml}

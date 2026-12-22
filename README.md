@@ -84,6 +84,33 @@ export default {
 };
 ```
 
+## Ruby & lyrics
+
+Write `{今日|きょう}`, `{一期一会|いち|ご|いち|え}` or `{汉｜hàn}`. Kana readings
+select Japanese glyphs automatically. The **注音** toolbar button remembers
+whether to hide readings; each song also has its own button.
+
+```markdown
+::: lyrics [栞 · MyGO!!!!!] #shiori compact
+{今日|きょう}の空
+海の色
+> 今天的天空，海的颜色
+
+次の節
+:::
+
+::: ja [手紙] editorial
+日本語の文章。
+:::
+```
+
+Lyrics (`lyric` / `song`) preserve line breaks; blank lines start stanzas.
+Use `ja` (default), `zh` or `en` for the language. Both containers accept
+`collapsed`; `ja` also supports `plain`, `tinted`, `boxed` and `editorial`.
+Set `lang: ja` in frontmatter for a whole page. For self-hosted subsets, point
+`fonts.jpSerifDir` or `FONT_JP_SERIF_DIR` at Source Han Serif JP (OTF) or
+Noto Serif JP (OTF/TTF) Regular and Bold files.
+
 ## Local Demo & Development
 
 ```bash

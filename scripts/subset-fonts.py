@@ -76,6 +76,8 @@ def main() -> int:
     parser.add_argument("--css-out", required=True)
     parser.add_argument("--base-path", default="/")
     parser.add_argument("--zh-dir", default="")
+    parser.add_argument("--jp-dir", default="")
+    parser.add_argument("--jp-text-file")
     parser.add_argument("--en-dir", default="")
     parser.add_argument("--zh-kai-dir", default="")
     args = parser.parse_args()
@@ -140,6 +142,30 @@ def main() -> int:
   font-display: swap;
 }}"""
             )
+
+    jp_dir = Path(args.jp_dir).expanduser() if args.jp_dir else None
+    jp_text_file = Path(args.jp_text_file) if args.jp_text_file is not None else text_file
+    if jp_dir and jp_text_file.read_text(encoding="utf-8").strip():
+        for style, weight in [("Regular", 400), ("Bold", 700)]:
+            src = find_first(jp_dir, [
+                f"SourceHanSerifJP-{style}.otf",
+                f"NotoSerifJP-{style}.otf",
+                f"NotoSerifJP-{style}.ttf",
+            ])
+            out_name = f"source-han-serif-jp-{style.lower()}.woff2"
+            dest = out_dir / out_name
+            if src and run_subset(src, dest, jp_text_file):
+                size_kb = dest.stat().st_size / 1024
+                print(f"[fonts] Generated {out_name} ({size_kb:.1f} KB)")
+                rules.append(
+                    f"""@font-face {{
+  font-family: "Folia Jp Serif";
+  src: url("{base_path}fonts/{out_name}") format("woff2");
+  font-weight: {weight};
+  font-style: normal;
+  font-display: swap;
+}}"""
+                )
 
     # 3. CJK Kaiti (e.g. LXGW WenKai) mapped to upright italics for CJK — avoids faux slanting
     zh_kai_specs = [

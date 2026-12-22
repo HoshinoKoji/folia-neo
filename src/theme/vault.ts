@@ -19,6 +19,7 @@ interface EncryptedPagePayload {
   tags?: string[];
   wordCount: number;
   hasInlineNotes: boolean;
+  hasRuby: boolean;
   bannerCaption?: string;
   backlinksHtml?: string;
 }
@@ -132,6 +133,7 @@ function initVault(): void {
   const mobileTocList = document.querySelector<HTMLElement>("[data-vault-mobile-toc-list]");
   const shellEl = document.querySelector<HTMLElement>(".shell");
   const notesToggleBtn = document.getElementById("notes-toggle");
+  const rubyToggleBtn = document.getElementById("ruby-toggle");
 
   let busy = false;
 
@@ -214,6 +216,7 @@ function initVault(): void {
       shellEl?.classList.add("no-toc");
     }
 
+    if (rubyToggleBtn) rubyToggleBtn.hidden = !payload.hasRuby;
     if (notesToggleBtn) {
       notesToggleBtn.hidden = !payload.hasInlineNotes;
     }
@@ -257,6 +260,7 @@ function initVault(): void {
     }
     shellEl?.classList.add("no-toc");
     if (notesToggleBtn) notesToggleBtn.hidden = true;
+    if (rubyToggleBtn) rubyToggleBtn.hidden = true;
     if (pillEl) {
       pillEl.textContent = "🔒 已加密";
       pillEl.classList.remove("is-unlocked");
