@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { parseHTML } from "linkedom";
 import { buildSite } from "../src/build.ts";
 import { defaultMacros, loadSiteConfig } from "../src/config.ts";
 import { resolveMacrosForFile } from "../src/macros.ts";
@@ -850,4 +851,153 @@ describe("font subsetting", () => {
     expect(parsed.missing_en).toEqual([]);
     expect(parsed.zh_has_cjk_punct).toBe(true);
   }, 30_000);
+});
+
+describe("Container & math environment title rendering", () => {
+  test("renders inline KaTeX math and brackets inside math environment, callout, details, and card titles", () => {
+    const macros = {
+      ...defaultMacros,
+      "\\bQ": "\\mathbb{Q}",
+      "\\bZ": "\\mathbb{Z}",
+    };
+    const src = [
+      "::: example [非零元素可以张量出零：$\\bQ \\otimes_{\\bZ} A = 0$] #ex-zero",
+      "正文内容。",
+      ":::",
+      "",
+      "::: definition [多项式环 $K[X]$ 与半开区间 $[a, b)$]",
+      "括号测试。",
+      ":::",
+      "",
+      "::: note [关于 $R$-模与 *斜体*]",
+      "提示卡片。",
+      ":::",
+      "",
+      "::: details [展开 $\\bQ/\\bZ$ 的细节]",
+      "折叠内容。",
+      ":::",
+    ].join("\n");
+
+    const res = renderMarkdown(src, {
+      filePath: "env-titles.md",
+      pageSlug: "env-titles",
+      pageUrl: "/env-titles/",
+      pageTitle: "标题公式测试",
+      macros,
+      anchorIndex: new Map(),
+      cacheDir: makeTempDir("folia-env-c-"),
+      publicDir: makeTempDir("folia-env-p-"),
+      collectOnly: false,
+    });
+
+    expect(res.warnings).toHaveLength(0);
+    const { document } = parseHTML(`<html><body><div class="prose">${res.html}</div></body></html>`);
+
+    const exTitle = document.querySelector(".math-env-example .math-env-title")!;
+    expect(exTitle.innerHTML).toContain('class="katex"');
+    expect(exTitle.innerHTML).toContain('data-tex="\\bQ \\otimes_{\\bZ} A = 0"');
+    expect(exTitle.textContent).not.toContain("$\\bQ");
+
+    const defTitle = document.querySelector(".math-env-definition .math-env-title")!;
+    expect(defTitle.innerHTML).toContain('data-tex="K[X]"');
+    expect(defTitle.innerHTML).toContain('data-tex="[a, b)"');
+    expect(defTitle.textContent).toContain("多项式环");
+    expect(defTitle.textContent).toContain("半开区间");
+
+    const noteBadge = document.querySelector(".callout-note .callout-badge")!;
+    expect(noteBadge.innerHTML).toContain('class="callout-badge-text"');
+    expect(noteBadge.innerHTML).toContain('data-tex="R"');
+    expect(noteBadge.innerHTML).toContain("<em>斜体</em>");
+
+    const detailsSummary = document.querySelector(".widget-details > summary")!;
+    expect(detailsSummary.innerHTML).toContain('data-tex="\\bQ/\\bZ"');
+  });
+
+  test("client.js applyTemplates preserves rendered KaTeX in math-env and callout titles across template edits", () => {
+    const macros = {
+      ...defaultMacros,
+      "\\bQ": "\\mathbb{Q}",
+      "\\bZ": "\\mathbb{Z}",
+    };
+    const res = renderMarkdown(
+      [
+        "::: example [非零元素可以张量出零：$\\bQ \\otimes_{\\bZ} A = 0$]",
+        "内容。",
+        ":::",
+        "",
+        "::: note [关于 $R$-模]",
+        "内容。",
+        ":::",
+      ].join("\n"),
+      {
+        filePath: "client-titles.md",
+        pageSlug: "client-titles",
+        pageUrl: "/client-titles/",
+        pageTitle: "Client Titles",
+        macros,
+        anchorIndex: new Map(),
+        cacheDir: makeTempDir("folia-ct-c-"),
+        publicDir: makeTempDir("folia-ct-p-"),
+        collectOnly: false,
+      },
+    );
+
+    const { document } = parseHTML(
+      `<html><body><div class="prose">${res.html}</div><input id="tpl-math-title" /><input id="tpl-callout-header" /></body></html>`,
+    );
+    const {
+      HTMLInputElement,
+      HTMLButtonElement,
+      HTMLImageElement,
+      HTMLTextAreaElement,
+      Element,
+      MutationObserver,
+    } = document.defaultView;
+    const prefs = new Map([["folia-punctuation", "halfwidth"]]);
+    const typesetSrc = readFileSync(resolve(ENGINE_ROOT, "src/theme/typeset.js"), "utf8");
+    const clientSrc = readFileSync(resolve(ENGINE_ROOT, "src/theme/client.js"), "utf8");
+    const env = {
+      document,
+      HTMLInputElement,
+      HTMLButtonElement,
+      HTMLImageElement,
+      HTMLTextAreaElement,
+      Element,
+      MutationObserver,
+      module: undefined,
+      setTimeout: () => 0,
+      window: { isSecureContext: true, matchMedia: () => ({ matches: false }), addEventListener() {} },
+      navigator: { clipboard: { writeText: () => Promise.resolve() } },
+      localStorage: {
+        getItem: (key: string) => prefs.get(key) ?? null,
+        setItem: (key: string, value: string) => prefs.set(key, value),
+        removeItem: (key: string) => prefs.delete(key),
+      },
+    };
+    new Function(...Object.keys(env), `${typesetSrc}\n${clientSrc}`)(...Object.values(env));
+
+    // Initial load with halfwidth punctuation preserves KaTeX and converts surrounding CJK colon
+    const exTitle = document.querySelector(".math-env-example .math-env-title")!;
+    expect(exTitle.querySelector(".katex")).not.toBeNull();
+    expect(exTitle.innerHTML).toContain('data-tex="\\bQ \\otimes_{\\bZ} A = 0"');
+    expect(exTitle.querySelector(".folia-half")?.textContent).toBe(":");
+
+    const noteBadge = document.querySelector(".callout-note .callout-badge")!;
+    expect(noteBadge.querySelector(".katex")).not.toBeNull();
+    expect(noteBadge.innerHTML).toContain('data-tex="R"');
+
+    // Custom template patterns wrap rendered KaTeX without stripping it to raw LaTeX
+    const mathInput = document.getElementById("tpl-math-title") as HTMLInputElement;
+    mathInput.value = "({title})";
+    mathInput.dispatchEvent(new document.defaultView.Event("input"));
+    expect(exTitle.querySelector(".katex")).not.toBeNull();
+    expect(exTitle.textContent!.startsWith("(")).toBe(true);
+    expect(exTitle.textContent!.endsWith(")")).toBe(true);
+
+    const calloutInput = document.getElementById("tpl-callout-header") as HTMLInputElement;
+    calloutInput.value = "[{label}] {title}";
+    calloutInput.dispatchEvent(new document.defaultView.Event("input"));
+    expect(noteBadge.querySelector(".katex")).not.toBeNull();
+    expect(noteBadge.textContent!.startsWith("[笔记] 关于")).toBe(true);
+  });
 });

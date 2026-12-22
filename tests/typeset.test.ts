@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
+import { parseHTML } from "linkedom";
+import { readFileSync } from "node:fs";
+import { defaultMacros } from "../src/config.ts";
+import { renderMarkdown } from "../src/markdown.ts";
 
-const { tokenize, solve, hyphenate } = require("../src/theme/typeset.js");
+const { tokenize, solve, hyphenate, classifyMathBreak } = require("../src/theme/typeset.js");
+const typesetScript = readFileSync(`${import.meta.dir}/../src/theme/typeset.js`, "utf8");
 const measure = (s: string) => [...s].length;
 const text = (s: string) => tokenize([{ text: s, em: 1 }], measure);
 
@@ -100,4 +105,100 @@ test("mixed-script glue yields to explicit spaces; huge math stays indivisible",
     expect(lines[1]).toMatchObject({ start: 2, end: 3, width: 1000 });
     expect(lines[2].end).toBe(5);
   }
+});
+
+test("ASCII hyphens joining math and CJK do not inject mixed-script glue or break before hyphen", () => {
+  const boxes = tokenize([
+    { text: "与 ", em: 1 },
+    { node: {}, em: 1, width: 1 },
+    { text: "-数乘", em: 1 },
+  ], measure);
+  const hyphenBox = boxes.find((b: { text: string }) => b.text === "-");
+  const hanAfterHyphen = boxes[boxes.indexOf(hyphenBox) + 1];
+  expect(hyphenBox.penalty).toBe(Infinity);
+  expect(hyphenBox.glue.width).toBe(0);
+  expect(hanAfterHyphen.glue.type).not.toBe("mixed");
+  expect(hanAfterHyphen.glue.width).toBe(0);
+});
+
+test("typesetter breaks multi-base inline KaTeX at TeX-ranked boundaries and restores cleanly", () => {
+  const rendered = renderMarkdown(
+    "商阿贝尔群 $M/D$ 配备数乘 $r(m + D) := rm + D$ 后自然构成 $R$-模。",
+    {
+      filePath: "katex-break.md",
+      pageSlug: "katex-break",
+      pageUrl: "/katex-break/",
+      pageTitle: "KaTeX Break",
+      macros: defaultMacros,
+      anchorIndex: new Map(),
+      cacheDir: "/tmp",
+      publicDir: "/tmp",
+      collectOnly: false,
+    },
+  );
+  const { document } = parseHTML(`<html><body><div class="prose">${rendered.html}</div></body></html>`);
+  const p = document.querySelector("p")!;
+  const originalHtml = p.innerHTML;
+  const formula = p.querySelector('.math-inline[data-tex="r(m + D) := rm + D"]')!;
+  const bases = [...formula.querySelectorAll(".katex-html > .base")];
+  expect(bases.length).toBe(4);
+
+  // Verify penalty ordering: inside-paren `+` > top-level `+` > top-level `:=`
+  expect(classifyMathBreak(bases[0], 1, 16, 46, 42)).toBeGreaterThan(
+    classifyMathBreak(bases[1], 0, 16, 46, 44),
+  );
+  expect(classifyMathBreak(bases[2], 0, 16, 44, 44)).toBeGreaterThan(
+    classifyMathBreak(bases[1], 0, 16, 46, 44),
+  );
+
+  // Assign deterministic layout widths matching the 16.5px desktop measure where
+  // the unbroken formula cannot fit on Line 1, but `r(m + D) :=` fits cleanly.
+  const em = 16.5;
+  p.getBoundingClientRect = () => ({ width: 292 } as DOMRect);
+  (p.querySelector('.math-inline[data-tex="M/D"]') as HTMLElement).getBoundingClientRect = () =>
+    ({ width: 40 } as DOMRect);
+  (p.querySelector('.math-inline[data-tex="R"]') as HTMLElement).getBoundingClientRect = () =>
+    ({ width: 13 } as DOMRect);
+  // Override the 4 `.base` widths of `r(m + D) := rm + D` explicitly
+  const widths = [46, 42, 44, 16];
+  bases.forEach((b, idx) => {
+    (b as HTMLElement).getBoundingClientRect = () => ({ width: widths[idx] } as DOMRect);
+  });
+
+  const load = new Function("document", "getComputedStyle", "window", "module", `${typesetScript};return window.FoliaTypeset`);
+  const css = { paddingLeft: "0", paddingRight: "0", borderLeftWidth: "0", borderRightWidth: "0", fontSize: `${em}px` };
+  const api = load(document, () => css, {}, undefined);
+  const create = document.createElement.bind(document);
+  document.createElement = ((tag: string) =>
+    tag === "canvas"
+      ? {
+          getContext: () => ({
+            measureText: (s: string) => ({
+              width: [...s].reduce((acc, ch) => acc + (/[\u4e00-\u9fff]/.test(ch) ? em : ch === " " ? 4.2 : 6), 0),
+            }),
+          }),
+        }
+      : create(tag)) as typeof document.createElement;
+
+  document.documentElement.dataset.typeset = "justify";
+  api.refresh();
+
+  const lines = [...p.querySelectorAll(".folia-ts-line")];
+  expect(lines.length).toBeGreaterThanOrEqual(2);
+  // Line 1 breaks right after `:=`, NOT inside `(m + D)` and NOT leaving the whole formula on Line 2
+  const line1Math = lines[0].querySelector('.math-inline[data-tex="r(m + D) := rm + D"]');
+  const line2Math = lines[1].querySelector('.math-inline[data-tex="r(m + D) := rm + D"]');
+  expect(line1Math).not.toBeNull();
+  expect(line2Math).not.toBeNull();
+  expect(line1Math!.querySelectorAll(".base")).toHaveLength(2);
+  expect(line2Math!.querySelectorAll(".base")).toHaveLength(2);
+  // MathML stays single-instance on the first fragment; data-tex is preserved on both halves
+  expect(line1Math!.querySelectorAll(".katex-mathml")).toHaveLength(1);
+  expect(line2Math!.querySelectorAll(".katex-mathml")).toHaveLength(0);
+  expect(p.querySelectorAll('.math-inline[data-tex="r(m + D) := rm + D"] .katex-mathml')).toHaveLength(1);
+
+  // Turning typeset off restores the exact original DOM losslessly
+  document.documentElement.dataset.typeset = "off";
+  api.refresh();
+  expect(p.innerHTML).toBe(originalHtml);
 });

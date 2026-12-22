@@ -18,9 +18,11 @@ export interface ComponentMeta {
   envNumber?: number;
 }
 
+export type InlineTitleRenderer = (text: string) => string;
+
 export interface ComponentDefinition {
   names: string[];
-  renderOpen: (meta: ComponentMeta) => string;
+  renderOpen: (meta: ComponentMeta, renderTitle?: InlineTitleRenderer) => string;
   renderClose: (meta: ComponentMeta) => string;
 }
 
@@ -39,7 +41,7 @@ export interface RegisterComponentsOptions {
 }
 
 interface RuntimeComponentDefinition {
-  renderOpen: (meta: ComponentMeta) => string;
+  renderOpen: (meta: ComponentMeta, renderTitle: InlineTitleRenderer) => string;
   renderClose: (meta: ComponentMeta) => string;
   prepare?: (meta: ComponentMeta, excerpt: string, excerptMath: string) => ComponentMeta;
 }
@@ -166,6 +168,50 @@ function extractMathExcerpt(lines: string[], maxLen = 180): string {
   return truncateKeepingMath(out, maxLen);
 }
 
+function extractBracketTitle(src: string): { title: string; rest: string } | null {
+  const start = src.indexOf("[");
+  if (start === -1) return null;
+  let depth = 0;
+  for (let i = start; i < src.length; i++) {
+    const ch = src[i];
+    if (ch === "\\" && i + 1 < src.length) {
+      i++;
+      continue;
+    }
+    if (ch === "$" && depth > 0) {
+      let j = i + 1;
+      let found = -1;
+      while (j < src.length) {
+        if (src[j] === "\\" && j + 1 < src.length) {
+          j += 2;
+          continue;
+        }
+        if (src[j] === "$") {
+          found = j;
+          break;
+        }
+        j++;
+      }
+      if (found !== -1) {
+        i = found;
+        continue;
+      }
+    }
+    if (ch === "[") {
+      depth++;
+    } else if (ch === "]") {
+      depth--;
+      if (depth === 0) {
+        const title = src.slice(start + 1, i).trim();
+        if (!title) return null;
+        const rest = `${src.slice(0, start)} ${src.slice(i + 1)}`.trim();
+        return { title, rest };
+      }
+    }
+  }
+  return null;
+}
+
 function parseContainerHeader(raw: string): ComponentMeta | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -174,10 +220,10 @@ function parseContainerHeader(raw: string): ComponentMeta | null {
   let rest = firstSpace === -1 ? "" : trimmed.slice(firstSpace + 1).trim();
 
   let title: string | undefined;
-  const bracketTitle = /\[([^\]]+)\]/.exec(rest);
+  const bracketTitle = extractBracketTitle(rest);
   if (bracketTitle) {
-    title = bracketTitle[1].trim();
-    rest = rest.replace(bracketTitle[0], "").trim();
+    title = bracketTitle.title;
+    rest = bracketTitle.rest;
   }
 
   let id: string | undefined;
@@ -259,8 +305,11 @@ function renderCalloutOpen(
   label: string,
   classSuffix: string,
   isCustom = false,
+  renderTitle: InlineTitleRenderer = escapeHtml,
 ): string {
-  const tagText = meta.title ? `${label} · ${meta.title}` : label;
+  const badgeContent = meta.title
+    ? `${escapeHtml(label)} · ${renderTitle(meta.title)}`
+    : escapeHtml(label);
   const idAttr = meta.id ? ` id="${escapeHtml(meta.id)}"` : "";
   const customClass = isCustom ? " callout-custom" : "";
   const accentClass = meta.flags.has("top")
@@ -275,9 +324,9 @@ function renderCalloutOpen(
     ` data-callout-label="${escapeHtml(label)}"` +
     (meta.title ? ` data-callout-title="${escapeHtml(meta.title)}"` : "");
   if (meta.flags.has("collapsed")) {
-    return `<details class="callout callout-${classSuffix}${customClass}${accentClass}${surfaceClass}"${idAttr}${dataAttrs}><summary class="callout-header"><span class="callout-badge">${escapeHtml(tagText)}</span><span class="callout-chevron" aria-hidden="true"></span></summary><div class="callout-body">\n`;
+    return `<details class="callout callout-${classSuffix}${customClass}${accentClass}${surfaceClass}"${idAttr}${dataAttrs}><summary class="callout-header"><span class="callout-badge"><span class="callout-badge-text">${badgeContent}</span></span><span class="callout-chevron" aria-hidden="true"></span></summary><div class="callout-body">\n`;
   }
-  return `<aside class="callout callout-${classSuffix}${customClass}${accentClass}${surfaceClass}"${idAttr}${dataAttrs}><div class="callout-header"><span class="callout-badge">${escapeHtml(tagText)}</span></div><div class="callout-body">\n`;
+  return `<aside class="callout callout-${classSuffix}${customClass}${accentClass}${surfaceClass}"${idAttr}${dataAttrs}><div class="callout-header"><span class="callout-badge"><span class="callout-badge-text">${badgeContent}</span></span></div><div class="callout-body">\n`;
 }
 
 function renderCalloutClose(meta: ComponentMeta): string {
@@ -294,24 +343,24 @@ function renderCalloutClose(meta: ComponentMeta): string {
 export const componentRegistry: ComponentDefinition[] = [
   {
     names: lyricsNames,
-    renderOpen({ flags, title, id }) {
+    renderOpen({ flags, title, id }, renderTitle = escapeHtml) {
       const collapsed = flags.has("collapsed");
       const lang = flags.has("zh") ? "zh" : flags.has("en") ? "en" : "ja";
       const header = collapsed ? "summary" : "header";
       const toggle = '<button class="lyrics-ruby-toggle" type="button" data-lyrics-ruby-toggle aria-pressed="false">注音</button>';
       return `<${collapsed ? "details" : "section"} class="widget-lyrics${flags.has("compact") ? " compact" : ""}" lang="${lang}"${id ? ` id="${id}"` : ""}>` +
-        `<${header} class="lyrics-header"><span>${escapeHtml(title ?? "Lyrics")}</span>${toggle}</${header}>\n`;
+        `<${header} class="lyrics-header"><span>${title ? renderTitle(title) : "Lyrics"}</span>${toggle}</${header}>\n`;
     },
     renderClose: meta => meta.flags.has("collapsed") ? "</details>\n" : "</section>\n",
   },
   {
     names: ["ja"],
-    renderOpen({ flags, title, id }) {
+    renderOpen({ flags, title, id }, renderTitle = escapeHtml) {
       const collapsed = flags.has("collapsed");
       const surface = resolveCardSurfaceFlag(flags);
       const header = collapsed ? "summary" : "div";
       const heading = title || collapsed
-        ? `<${header} class="widget-card-title">${escapeHtml(title ?? "日本語")}</${header}>` : "";
+        ? `<${header} class="widget-card-title">${title ? renderTitle(title) : "日本語"}</${header}>` : "";
       return `<${collapsed ? "details" : "section"} class="widget-ja widget-card${surface ? ` widget-card-style-${surface}` : ""}" lang="ja"${id ? ` id="${id}"` : ""}>${heading}<div class="widget-card-body">\n`;
     },
     renderClose: meta => meta.flags.has("collapsed") ? "</div></details>\n" : "</div></section>\n",
@@ -319,9 +368,9 @@ export const componentRegistry: ComponentDefinition[] = [
   // 1. Callout / AI Note cards (supports `collapsed`, `top`, `left`)
   {
     names: Object.keys(CALLOUT_LABELS),
-    renderOpen(meta) {
+    renderOpen(meta, renderTitle = escapeHtml) {
       const preset = CALLOUT_LABELS[meta.name] ?? { label: meta.name, kind: "note" };
-      return renderCalloutOpen(meta, preset.label, preset.kind, false);
+      return renderCalloutOpen(meta, preset.label, preset.kind, false, renderTitle);
     },
     renderClose: renderCalloutClose,
   },
@@ -329,10 +378,10 @@ export const componentRegistry: ComponentDefinition[] = [
   // 2. Inline Timeline container (`:::: timeline` + `::: item 2026-01-29 [Title]`)
   {
     names: ["timeline"],
-    renderOpen(meta) {
+    renderOpen(meta, renderTitle = escapeHtml) {
       const idAttr = meta.id ? ` id="${escapeHtml(meta.id)}"` : "";
       const titleHtml = meta.title
-        ? `<div class="widget-timeline-title">${escapeHtml(meta.title)}</div>`
+        ? `<div class="widget-timeline-title">${renderTitle(meta.title)}</div>`
         : "";
       return `<section class="widget-timeline"${idAttr}>${titleHtml}<div class="timeline-track">\n`;
     },
@@ -343,7 +392,7 @@ export const componentRegistry: ComponentDefinition[] = [
 
   {
     names: ["item", "entry"],
-    renderOpen(meta) {
+    renderOpen(meta, renderTitle = escapeHtml) {
       const autoId =
         meta.id ?? (meta.date ? `t-${meta.date.replace(/[^0-9a-zA-Z]/g, "")}` : undefined);
       const idAttr = autoId ? ` id="${escapeHtml(autoId)}"` : "";
@@ -359,7 +408,7 @@ export const componentRegistry: ComponentDefinition[] = [
         ? `<span class="timeline-date-pill">${escapeHtml(meta.date)}</span>`
         : "";
       const titleHtml = meta.title
-        ? `<span class="timeline-item-title">${escapeHtml(meta.title)}</span>`
+        ? `<span class="timeline-item-title">${renderTitle(meta.title)}</span>`
         : "";
       return `<article class="timeline-entry"${idAttr}${dateDataAttr}><div class="timeline-dot" aria-hidden="true"></div><div class="timeline-card"><header class="timeline-entry-head">${dateHtml}${titleHtml}</header><div class="timeline-entry-body">\n`;
     },
@@ -382,9 +431,9 @@ export const componentRegistry: ComponentDefinition[] = [
 
   {
     names: ["col", "column"],
-    renderOpen(meta) {
+    renderOpen(meta, renderTitle = escapeHtml) {
       const labelHtml = meta.title
-        ? `<div class="widget-col-label">${escapeHtml(meta.title)}</div>`
+        ? `<div class="widget-col-label">${renderTitle(meta.title)}</div>`
         : "";
       return `<div class="widget-col">${labelHtml}<div class="widget-col-body">\n`;
     },
@@ -396,10 +445,10 @@ export const componentRegistry: ComponentDefinition[] = [
   // 4. Native collapsible details widget
   {
     names: ["details"],
-    renderOpen(meta) {
+    renderOpen(meta, renderTitle = escapeHtml) {
       const openAttr = meta.flags.has("open") ? " open" : "";
-      const title = meta.title ?? "展开详情";
-      return `<details class="widget-details"${openAttr}><summary>${escapeHtml(title)}</summary><div class="widget-details-body">\n`;
+      const titleHtml = meta.title ? renderTitle(meta.title) : "展开详情";
+      return `<details class="widget-details"${openAttr}><summary>${titleHtml}</summary><div class="widget-details-body">\n`;
     },
     renderClose() {
       return `</div></details>\n`;
@@ -409,11 +458,11 @@ export const componentRegistry: ComponentDefinition[] = [
   // 5. Generic card widget
   {
     names: ["card"],
-    renderOpen(meta) {
+    renderOpen(meta, renderTitle = escapeHtml) {
       const surfaceFlag = resolveCardSurfaceFlag(meta.flags);
       const surfaceClass = surfaceFlag ? ` widget-card-style-${surfaceFlag}` : "";
       const titleHtml = meta.title
-        ? `<div class="widget-card-title">${escapeHtml(meta.title)}</div>`
+        ? `<div class="widget-card-title">${renderTitle(meta.title)}</div>`
         : "";
       return `<div class="widget-card${surfaceClass}">${titleHtml}<div class="widget-card-body">\n`;
     },
@@ -457,7 +506,8 @@ export function registerComponentsPlugin(
         }
         return meta;
       },
-      renderOpen: (meta) => renderCalloutOpen(meta, preset.label, preset.kind, false),
+      renderOpen: (meta, renderTitle) =>
+        renderCalloutOpen(meta, preset.label, preset.kind, false, renderTitle),
       renderClose: renderCalloutClose,
     });
   }
@@ -484,7 +534,8 @@ export function registerComponentsPlugin(
           }
           return meta;
         },
-        renderOpen: (meta) => renderCalloutOpen(meta, cfg.label, safeKey, true),
+        renderOpen: (meta, renderTitle) =>
+          renderCalloutOpen(meta, cfg.label, safeKey, true, renderTitle),
         renderClose: renderCalloutClose,
       });
     }
@@ -515,7 +566,7 @@ export function registerComponentsPlugin(
         }
         return preparedMeta;
       },
-      renderOpen(meta) {
+      renderOpen(meta, renderTitle) {
         const numberedLabel = meta.numberedLabel ?? cfg.label;
         const idAttr = meta.id ? ` id="${escapeHtml(meta.id)}"` : "";
         const dataAttrs =
@@ -524,7 +575,7 @@ export function registerComponentsPlugin(
           (meta.envNumber !== undefined ? ` data-env-num="${meta.envNumber}"` : "") +
           (meta.title ? ` data-env-title="${escapeHtml(meta.title)}"` : "");
         const titleSpan = meta.title
-          ? `<span class="math-env-title">${escapeHtml(meta.title)}</span>`
+          ? `<span class="math-env-title">${renderTitle(meta.title)}</span>`
           : "";
         if (meta.flags.has("collapsed")) {
           return `<details class="math-env math-env-${kind}"${idAttr}${dataAttrs}><summary class="math-env-head"><span class="math-env-label">${escapeHtml(numberedLabel)}</span>${titleSpan}<span class="callout-chevron" aria-hidden="true"></span></summary><div class="math-env-body">\n`;
@@ -641,12 +692,14 @@ export function registerComponentsPlugin(
     }
   });
 
+  const renderTitle: InlineTitleRenderer = (text) => md.renderInline(text);
+
   md.renderer.rules.folia_container_open = (tokens, idx) => {
     const { def, meta } = tokens[idx].meta as {
       def: RuntimeComponentDefinition;
       meta: ComponentMeta;
     };
-    return def.renderOpen(meta);
+    return def.renderOpen(meta, renderTitle);
   };
 
   md.renderer.rules.folia_container_close = (tokens, idx) => {

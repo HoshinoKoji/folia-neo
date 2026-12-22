@@ -150,7 +150,9 @@
       let penalty = Infinity;
       if (prev) {
         const left = prev.kind;
-        if (hyphen) {
+        if (run.mathBreak !== undefined) {
+          penalty = run.mathBreak;
+        } else if (hyphen) {
           penalty = 48;
         } else if (space) {
           type = space.pause ? "pause" : "word";
@@ -161,8 +163,8 @@
           }
           penalty = 0;
         } else if ((left === "open" && prev.narrow) || (kind === "close" && narrow) ||
-                   (left === "dash" && kind === "dash")) {
-          // Neither stretch nor compress narrow marks, or split paired dashes.
+                   (left === "dash" && kind === "dash") || text === "-") {
+          // Neither stretch nor compress narrow marks, or split paired dashes / leading hyphens.
           penalty = Infinity;
         } else if ((left === "close" && ["open", "close"].includes(kind)) ||
                    (left === "open" && kind === "open")) {
@@ -217,7 +219,7 @@
           }
         } else {
           const kind = open.test(text) ? "open" : close.test(text) ? "close" :
-            cjk.test(text) ? "han" : /[·・—–…]/.test(text) ? "dash" : "latin";
+            cjk.test(text) ? "han" : /[-·・—–…]/.test(text) ? "dash" : "latin";
           add(run, text, kind);
         }
       }
@@ -309,6 +311,35 @@
     return widths.get(key);
   }
 
+  function classifyMathBreak(prevBase, parenDepth, em, leadWidth, trailWidth) {
+    const kids = prevBase?.children || [];
+    let hasAllowBreak = false;
+    let last = null;
+    for (let i = kids.length - 1; i >= 0; i--) {
+      const cls = kids[i].classList;
+      if (cls?.contains("mspace")) {
+        if (cls.contains("allowbreak")) hasAllowBreak = true;
+        continue;
+      }
+      last = kids[i];
+      break;
+    }
+    let penalty;
+    if (hasAllowBreak) {
+      penalty = parenDepth > 0 ? 45 : 35;
+    } else if (last?.classList?.contains("mrel")) {
+      penalty = parenDepth > 0 ? 130 : 80;
+    } else if (last?.classList?.contains("mbin")) {
+      penalty = parenDepth > 0 ? 170 : 110;
+    } else {
+      penalty = parenDepth > 0 ? 150 : 95;
+    }
+    if (!hasAllowBreak && (leadWidth < 1.8 * em || trailWidth < 1.8 * em)) {
+      penalty += 35;
+    }
+    return penalty;
+  }
+
   function readParagraph(p) {
     if (p.matches(".task-list-item") ||
         p.closest("ruby,rt,rp,.widget-lyrics,pre,table,button,.inline-note,[contenteditable],nav,.home-grid,.subpages-panel,.timeline-toolbar") ||
@@ -319,6 +350,46 @@
     if (!(target > 0) || css.direction === "rtl") return;
     const runs = [];
     const snapshot = new Map([[p, [...p.childNodes]]]);
+    function pushMathRuns(node, parent, path, em) {
+      if (!node.matches(".math-inline, .katex") || node.matches(".katex-display, .math-block")) return false;
+      const katex = node.matches(".katex") ? node : node.querySelector(":scope > .katex");
+      const katexHtml = katex?.querySelector(":scope > .katex-html");
+      if (!katex || !katexHtml) return false;
+      const bases = [...katexHtml.children];
+      if (bases.length <= 1 || !bases.every(el => el.matches(".base"))) return false;
+      if (parent !== p && !snapshot.has(parent)) snapshot.set(parent, [...parent.childNodes]);
+      if (node !== katex && !snapshot.has(node)) snapshot.set(node, [...node.childNodes]);
+      if (!snapshot.has(katex)) snapshot.set(katex, [...katex.childNodes]);
+      if (!snapshot.has(katexHtml)) snapshot.set(katexHtml, [...katexHtml.childNodes]);
+      const basePath = node === katex ? [...path, katex, katexHtml] : [...path, node, katex, katexHtml];
+      const mathml = katex.querySelector(":scope > .katex-mathml");
+      const baseWidths = bases.map(el => el.getBoundingClientRect().width);
+      let parenDepth = 0;
+      for (let i = 0; i < bases.length; i++) {
+        let mathBreak;
+        if (i > 0) {
+          mathBreak = classifyMathBreak(
+            bases[i - 1],
+            parenDepth,
+            em,
+            i === 1 ? baseWidths[0] : Infinity,
+            i === bases.length - 1 ? baseWidths[i] : Infinity,
+          );
+        }
+        for (const child of bases[i].children) {
+          if (child.classList.contains("mopen")) parenDepth++;
+          else if (child.classList.contains("mclose")) parenDepth = Math.max(0, parenDepth - 1);
+        }
+        const run = { path: basePath, em, node: bases[i], width: baseWidths[i] };
+        if (i === 0 && mathml) {
+          run.katex = katex;
+          run.mathml = mathml;
+        }
+        if (mathBreak !== undefined) run.mathBreak = mathBreak;
+        runs.push(run);
+      }
+      return true;
+    }
     function walk(parent, path) {
       const style = getComputedStyle(parent);
       const em = parseFloat(style.fontSize);
@@ -328,6 +399,8 @@
         else if (node.nodeType === 1) {
           if (node.matches(".folia-pause")) {
             runs.push({ em, pause: parseFloat(node.style.getPropertyValue("--pause")) });
+          } else if (pushMathRuns(node, parent, path, em)) {
+            continue;
           } else if (node.matches("ruby,.katex,[data-tex],code,.wikilink,sup,sub,kbd")) {
             if (parent !== p && !snapshot.has(parent)) snapshot.set(parent, [...parent.childNodes]);
             runs.push({ path, em, node, width: node.getBoundingClientRect().width });
@@ -395,6 +468,7 @@
       }
       for (; depth < path.length; depth++) {
         const clone = path[depth].cloneNode(false);
+        if (run.mathml && path[depth] === run.katex) clone.append(run.mathml);
         parents.at(-1).append(clone);
         parents.push(clone);
       }
@@ -516,7 +590,7 @@
     schedule();
   }
 
-  const api = { hyphenate, tokenize, solve, refresh, observe, applyPunctuation };
+  const api = { hyphenate, tokenize, solve, classifyMathBreak, refresh, observe, applyPunctuation };
   if (typeof window !== "undefined") window.FoliaTypeset = api;
   if (typeof module !== "undefined") module.exports = api;
 })();

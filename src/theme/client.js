@@ -729,6 +729,41 @@
     syncActivePreset();
   };
 
+  const envTitleHtmlCache = new WeakMap();
+  const calloutTitleHtmlCache = new WeakMap();
+
+  const escapeAttrText = (str) =>
+    String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+  const createFragmentFromHtml = (html) => {
+    const tpl = document.createElement("template");
+    tpl.innerHTML = html;
+    return tpl.content;
+  };
+
+  const renderPatternWithHtml = (targetEl, pattern, tokens) => {
+    const frag = document.createDocumentFragment();
+    const re = /\{(label|title)\}/g;
+    let last = 0;
+    let match;
+    while ((match = re.exec(pattern)) !== null) {
+      if (match.index > last) frag.append(pattern.slice(last, match.index));
+      const val = tokens[match[1]];
+      if (val && typeof val === "object" && "html" in val) {
+        frag.append(createFragmentFromHtml(val.html));
+      } else if (val) {
+        frag.append(String(val));
+      }
+      last = re.lastIndex;
+    }
+    if (last < pattern.length) frag.append(pattern.slice(last));
+    targetEl.replaceChildren(frag);
+  };
+
   const applyTemplates = (tpl) => {
     currentTemplates = sanitizeTemplates(tpl, defaultTemplates);
     const localeMap = MATH_LOCALE_LABELS[currentTemplates.mathLocale] || MATH_LOCALE_LABELS.zh;
@@ -750,9 +785,15 @@
         ":scope > .math-env-head > .math-env-title, :scope > .math-env-header > .math-env-title",
       );
       if (titleEl && rawTitle) {
-        titleEl.textContent = customTitlePattern
-          ? customTitlePattern.replace(/\{title\}/g, rawTitle)
-          : rawTitle;
+        if (!envTitleHtmlCache.has(el)) {
+          envTitleHtmlCache.set(el, titleEl.innerHTML);
+        }
+        const titleHtml = envTitleHtmlCache.get(el);
+        if (customTitlePattern) {
+          renderPatternWithHtml(titleEl, customTitlePattern, { title: { html: titleHtml } });
+        } else {
+          titleEl.replaceChildren(createFragmentFromHtml(titleHtml));
+        }
       }
 
       const qedEl = el.querySelector(":scope > .math-env-body > .math-env-qed");
@@ -766,11 +807,37 @@
     document.querySelectorAll(".callout[data-callout-label]").forEach((el) => {
       const badgeEl = el.querySelector(":scope > .callout-header > .callout-badge");
       if (!badgeEl) return;
-      badgeEl.textContent = formatCalloutHeader(
-        currentTemplates.calloutHeader,
-        el.dataset.calloutLabel || "",
-        el.dataset.calloutTitle || "",
-      );
+      const textEl = badgeEl.querySelector(":scope > .callout-badge-text") || badgeEl;
+      const label = (el.dataset.calloutLabel || "").trim();
+      const rawTitle = (el.dataset.calloutTitle || "").trim();
+      if (!calloutTitleHtmlCache.has(el)) {
+        let titleHtml = "";
+        if (rawTitle) {
+          const escapedPrefix = `${escapeAttrText(label)} · `;
+          const currentHtml = textEl.innerHTML;
+          titleHtml = currentHtml.startsWith(escapedPrefix)
+            ? currentHtml.slice(escapedPrefix.length)
+            : "";
+        }
+        calloutTitleHtmlCache.set(el, titleHtml);
+      }
+      if (!rawTitle) {
+        textEl.textContent = label;
+        return;
+      }
+      const pattern =
+        currentTemplates.calloutHeader && currentTemplates.calloutHeader.trim()
+          ? currentTemplates.calloutHeader.trim()
+          : "{label} · {title}";
+      const cachedTitleHtml = calloutTitleHtmlCache.get(el);
+      if (cachedTitleHtml) {
+        renderPatternWithHtml(textEl, pattern, {
+          label,
+          title: { html: cachedTitleHtml },
+        });
+      } else {
+        textEl.textContent = formatCalloutHeader(pattern, label, rawTitle);
+      }
     });
 
     document.querySelectorAll(".timeline-entry[data-date]").forEach((el) => {
