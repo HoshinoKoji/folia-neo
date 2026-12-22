@@ -45,6 +45,8 @@ async function rebuild(): Promise<void> {
       basePath: cli.basePath ?? "/",
       devLiveReload: true,
       bustConfigCache: true,
+      passphrase: cli.passphrase,
+      requireSealed: cli.requireSealed,
     });
     currentOutDir = res.outDir;
     console.log(`[folia-neo] Rebuilt ${res.pageCount} pages in ${res.elapsedMs.toFixed(0)}ms`);

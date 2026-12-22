@@ -173,11 +173,15 @@ export function parseCliArgs(argv: string[]): {
   basePath?: string;
   checkOnly: boolean;
   port?: number;
+  passphrase?: string;
+  requireSealed: boolean;
 } {
   let rootArg = ".";
   let basePath: string | undefined;
   let checkOnly = false;
   let port: number | undefined;
+  let passphrase: string | undefined;
+  let requireSealed = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -195,6 +199,12 @@ export function parseCliArgs(argv: string[]): {
       port = Number(argv[++i]);
     } else if (arg.startsWith("--port=")) {
       port = Number(arg.slice("--port=".length));
+    } else if (arg === "--passphrase" && argv[i + 1]) {
+      passphrase = argv[++i];
+    } else if (arg.startsWith("--passphrase=")) {
+      passphrase = arg.slice("--passphrase=".length);
+    } else if (arg === "--require-sealed") {
+      requireSealed = true;
     }
   }
 
@@ -203,6 +213,8 @@ export function parseCliArgs(argv: string[]): {
     basePath,
     checkOnly,
     port,
+    passphrase,
+    requireSealed,
   };
 }
 

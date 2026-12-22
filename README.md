@@ -23,6 +23,7 @@
   - Full-page `layout: timeline` chronological logs with chronological sort toggle and month quick-jump dropdown.
   - Zero-backend keyboard-navigable search (`/` or `⌘K`) with match highlights and direct heading jumps, one-click code copy buttons, and an interactive image/diagram lightbox.
 - **Self-hosted subset fonts & customizable mascot**: optional `fonttools` pipeline (content-hashed cache) to subset Source Han Serif SC, EB Garamond, and LXGW WenKai (upright Chinese italics) to exact-charset WOFF2 files, plus a pastel chibi catgirl sticker & favicon overridable (or removable) via `site.config.ts`.
+- **End-to-end encrypted notes (pure-JS vault)**: mark individual pages (`encrypted: true`) or whole folders (`_section.yaml` `encrypted: true`) to seal Markdown sources in Git (`<!-- FOLIA-ENCRYPTED:v1 ... -->`) and decrypt/re-encrypt built HTML payloads with pure-JS XChaCha20-Poly1305 + scrypt (~11 KB gzipped, no `crypto.subtle` / HTTPS requirement on local LAN previews). Encrypted pages keep their navigation title with a 🔒 badge (or hide completely via `hidden: true`), stay excluded from search indexes, hover previews, home excerpts, and public backlinks, and unlock seamlessly per browser session with one-click re-lock.
 
 ## Using as a Git Submodule
 
@@ -40,7 +41,10 @@ Add scripts to your notes repo's `package.json`:
   "scripts": {
     "dev": "bun run engine/src/dev.ts --root .",
     "check": "bun run engine/src/build.ts --root . --check",
-    "build": "bun run engine/src/build.ts --root ."
+    "build": "bun run engine/src/build.ts --root .",
+    "encrypt": "bun run engine/src/vault-cli.ts encrypt --root .",
+    "decrypt": "bun run engine/src/vault-cli.ts decrypt --root .",
+    "vault:status": "bun run engine/src/vault-cli.ts status --root ."
   }
 }
 ```

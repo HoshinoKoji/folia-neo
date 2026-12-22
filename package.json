@@ -8,10 +8,15 @@
     "build": "bun run src/build.ts --root demo",
     "dev": "bun run src/dev.ts --root demo",
     "check": "bun run src/build.ts --root demo --check",
+    "vault:status": "bun run src/vault-cli.ts status --root demo",
+    "vault:encrypt": "bun run src/vault-cli.ts encrypt --root demo",
+    "vault:decrypt": "bun run src/vault-cli.ts decrypt --root demo",
     "test": "bun test",
     "typecheck": "bunx --bun tsc --noEmit"
   },
   "dependencies": {
+    "@noble/ciphers": "^2.5.0",
+    "@noble/hashes": "^2.5.1",
     "highlight.js": "^11.11.1",
     "js-yaml": "^4.1.0",
     "katex": "^0.16.21",

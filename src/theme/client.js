@@ -1562,12 +1562,12 @@
       writePref("folia-notes-collapsed", String(collapsed));
       notesBtn.setAttribute("aria-pressed", String(collapsed));
     });
-    document.querySelectorAll("[data-inline-note]").forEach((el) => {
-      el.addEventListener("click", () => {
-        if (body.classList.contains("notes-collapsed")) {
-          el.classList.toggle("expanded");
-        }
-      });
+    document.addEventListener("click", (e) => {
+      if (!body.classList.contains("notes-collapsed")) return;
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      const noteEl = target.closest("[data-inline-note]");
+      if (noteEl) noteEl.classList.toggle("expanded");
     });
   }
 
@@ -1598,29 +1598,37 @@
   }
 
   // 8. TOC scroll spy
-  const tocLinks = Array.from(document.querySelectorAll(".toc-col .toc-item a"));
-  if (tocLinks.length > 0 && "IntersectionObserver" in window) {
-    const targets = tocLinks
-      .map((a) => {
-        const id = decodeURIComponent((a.getAttribute("href") || "").slice(1));
-        return { link: a, el: document.getElementById(id) };
-      })
-      .filter((x) => x.el);
+  let tocObserver = null;
+  const bindTocScrollSpy = () => {
+    if (tocObserver) {
+      tocObserver.disconnect();
+      tocObserver = null;
+    }
+    const tocLinks = Array.from(document.querySelectorAll(".toc-col .toc-item a"));
+    if (tocLinks.length > 0 && "IntersectionObserver" in window) {
+      const targets = tocLinks
+        .map((a) => {
+          const id = decodeURIComponent((a.getAttribute("href") || "").slice(1));
+          return { link: a, el: document.getElementById(id) };
+        })
+        .filter((x) => x.el);
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            tocLinks.forEach((l) => l.classList.remove("active"));
-            const match = targets.find((t) => t.el === entry.target);
-            match?.link.classList.add("active");
+      tocObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) {
+              tocLinks.forEach((l) => l.classList.remove("active"));
+              const match = targets.find((t) => t.el === entry.target);
+              match?.link.classList.add("active");
+            }
           }
-        }
-      },
-      { rootMargin: "-72px 0px -70% 0px" },
-    );
-    targets.forEach((t) => t.el && observer.observe(t.el));
-  }
+        },
+        { rootMargin: "-72px 0px -70% 0px" },
+      );
+      targets.forEach((t) => t.el && tocObserver.observe(t.el));
+    }
+  };
+  bindTocScrollSpy();
 
   // 9. Back-to-top button
   const backToTopBtn = document.getElementById("back-to-top");
@@ -1791,6 +1799,7 @@
     solution: "解答",
     heading: "章节",
     page: "笔记",
+    encrypted: "加密笔记",
     callout: "批注",
     timeline: "日志",
     anchor: "锚点",
@@ -1923,7 +1932,8 @@
     positionPopover(linkEl, pop);
   };
 
-  if (!window.matchMedia("(hover: none)").matches) {
+  const bindWikilinkPreviews = () => {
+    if (window.matchMedia("(hover: none)").matches) return;
     const handleEnter = (linkEl) => {
       if (popoverCloseTimer) {
         clearTimeout(popoverCloseTimer);
@@ -1940,66 +1950,93 @@
     };
 
     document.querySelectorAll("a.wikilink[data-target]").forEach((link) => {
+      if (link.dataset.previewBound === "true") return;
+      link.dataset.previewBound = "true";
       link.addEventListener("mouseenter", () => handleEnter(link));
       link.addEventListener("focusin", () => handleEnter(link));
       link.addEventListener("mouseleave", scheduleHidePopover);
       link.addEventListener("focusout", scheduleHidePopover);
     });
+  };
 
+  if (!window.matchMedia("(hover: none)").matches) {
+    bindWikilinkPreviews();
     window.addEventListener("scroll", hidePopoverImmediate, { passive: true });
   }
 
   // 13. Timeline Toolbar (sort & month jump)
-  document.querySelectorAll("[data-timeline-toolbar]").forEach((toolbar) => {
-    const container = toolbar.closest(".page-timeline, .widget-timeline") || toolbar.parentElement;
-    const track =
-      container?.querySelector(".timeline-track") ||
-      (toolbar.nextElementSibling?.classList.contains("timeline-track")
-        ? toolbar.nextElementSibling
-        : null);
-    if (!track) return;
+  const bindTimelineToolbars = () => {
+    document.querySelectorAll("[data-timeline-toolbar]").forEach((toolbar) => {
+      if (toolbar.dataset.timelineBound === "true") return;
+      toolbar.dataset.timelineBound = "true";
+      const container = toolbar.closest(".page-timeline, .widget-timeline") || toolbar.parentElement;
+      const track =
+        container?.querySelector(".timeline-track") ||
+        (toolbar.nextElementSibling?.classList.contains("timeline-track")
+          ? toolbar.nextElementSibling
+          : null);
+      if (!track) return;
 
-    const sortBtn = toolbar.querySelector("[data-timeline-sort]");
-    if (sortBtn) {
-      sortBtn.addEventListener("click", () => {
-        const entries = Array.from(track.children).filter((el) =>
-          el.classList.contains("timeline-entry"),
-        );
-        if (entries.length > 1) {
-          const frag = document.createDocumentFragment();
-          for (let i = entries.length - 1; i >= 0; i--) {
-            frag.appendChild(entries[i]);
+      const sortBtn = toolbar.querySelector("[data-timeline-sort]");
+      if (sortBtn) {
+        sortBtn.addEventListener("click", () => {
+          const entries = Array.from(track.children).filter((el) =>
+            el.classList.contains("timeline-entry"),
+          );
+          if (entries.length > 1) {
+            const frag = document.createDocumentFragment();
+            for (let i = entries.length - 1; i >= 0; i--) {
+              frag.appendChild(entries[i]);
+            }
+            track.appendChild(frag);
           }
-          track.appendChild(frag);
-        }
-        const wasPressed = sortBtn.getAttribute("aria-pressed") === "true";
-        const nextPressed = !wasPressed;
-        sortBtn.setAttribute("aria-pressed", String(nextPressed));
-        sortBtn.textContent = nextPressed ? "切换正序 ⇅" : "切换倒序 ⇅";
-      });
-    }
+          const wasPressed = sortBtn.getAttribute("aria-pressed") === "true";
+          const nextPressed = !wasPressed;
+          sortBtn.setAttribute("aria-pressed", String(nextPressed));
+          sortBtn.textContent = nextPressed ? "切换正序 ⇅" : "切换倒序 ⇅";
+        });
+      }
 
-    const jumpSelect = toolbar.querySelector("[data-timeline-jump]");
-    if (jumpSelect instanceof HTMLSelectElement) {
-      jumpSelect.addEventListener("change", () => {
-        const monthVal = jumpSelect.value;
-        if (!monthVal) return;
-        const target = Array.from(track.querySelectorAll(".timeline-entry")).find(
-          (el) => el.getAttribute("data-month") === monthVal,
-        );
-        if (target) {
-          target.scrollIntoView({ behavior: "smooth", block: "start" });
-          target.classList.remove("timeline-flash");
-          void target.offsetWidth;
-          target.classList.add("timeline-flash");
-          if (target._flashTimer) clearTimeout(target._flashTimer);
-          target._flashTimer = setTimeout(() => {
+      const jumpSelect = toolbar.querySelector("[data-timeline-jump]");
+      if (jumpSelect instanceof HTMLSelectElement) {
+        jumpSelect.addEventListener("change", () => {
+          const monthVal = jumpSelect.value;
+          if (!monthVal) return;
+          const target = Array.from(track.querySelectorAll(".timeline-entry")).find(
+            (el) => el.getAttribute("data-month") === monthVal,
+          );
+          if (target) {
+            target.scrollIntoView({ behavior: "smooth", block: "start" });
             target.classList.remove("timeline-flash");
-          }, 1600);
-        }
-        jumpSelect.selectedIndex = 0;
-      });
+            void target.offsetWidth;
+            target.classList.add("timeline-flash");
+            if (target._flashTimer) clearTimeout(target._flashTimer);
+            target._flashTimer = setTimeout(() => {
+              target.classList.remove("timeline-flash");
+            }, 1600);
+          }
+          jumpSelect.selectedIndex = 0;
+        });
+      }
+    });
+  };
+  bindTimelineToolbars();
+
+  // Re-hydrate dynamic content after encrypted vault pages unlock
+  document.addEventListener("folia:vault-unlocked", () => {
+    applyTemplates(currentTemplates);
+    bindTocScrollSpy();
+    bindWikilinkPreviews();
+    bindTimelineToolbars();
+    window.FoliaTypeset?.refresh(true);
+  });
+
+  document.addEventListener("folia:vault-locked", () => {
+    if (tocObserver) {
+      tocObserver.disconnect();
+      tocObserver = null;
     }
+    showToast("已重新锁定并清除会话口令");
   });
 
   // 14. Local search modal (⌘K / /) with token highlighting, heading matches, & keyboard nav

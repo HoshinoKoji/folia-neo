@@ -1,4 +1,13 @@
-import type { CustomCalloutConfig, NavGroup, NavItem, PageRecord, SiteConfig } from "../types.ts";
+import type { VaultEnvelope } from "../crypto.ts";
+import type {
+  BacklinkEntry,
+  CustomCalloutConfig,
+  NavGroup,
+  NavItem,
+  PageRecord,
+  SiteConfig,
+  TocItem,
+} from "../types.ts";
 
 function escapeHtml(str: string): string {
   return str
@@ -78,6 +87,32 @@ export interface RenderPageOptions {
   hasFavicon: boolean;
   devLiveReload?: boolean;
   homeCardsHtml?: string;
+  encryptedEnvelope?: VaultEnvelope;
+}
+
+export function renderTocListItemsHtml(tocItems: TocItem[]): string {
+  return tocItems
+    .map(
+      (t) =>
+        `<li class="toc-item level-${t.level}"><a href="#${escapeHtml(t.id)}">${t.html ?? escapeHtml(t.text)}</a></li>`,
+    )
+    .join("\n");
+}
+
+export function renderBacklinksHtml(backlinks: BacklinkEntry[]): string {
+  if (backlinks.length === 0) return "";
+  return `<section class="backlinks-panel" aria-label="反向引用">
+          <h2 class="backlinks-title">引用了本页的记录（${backlinks.length}）</h2>
+          <ul class="backlinks-list">
+            ${backlinks
+              .map((b) => {
+                const href = b.fromAnchor ? `${b.fromUrl}#${b.fromAnchor}` : b.fromUrl;
+                const text = b.fromLabel ? `${b.fromTitle} · ${b.fromLabel}` : b.fromTitle;
+                return `<li><a href="${escapeHtml(href)}"><span>↩</span><span>${escapeHtml(text)}</span></a></li>`;
+              })
+              .join("\n")}
+          </ul>
+        </section>`;
 }
 
 function navItemsContainSlug(items: NavItem[], slug: string): boolean {
@@ -93,14 +128,18 @@ function renderNavItems(items: NavItem[], activeSlug: string): string {
     .map((item) => {
       const hasChildren = Boolean(item.children && item.children.length > 0);
       const isSelfActive = item.slug === activeSlug;
+      const lockBadge = item.encrypted
+        ? `<span class="nav-lock" title="已加密" aria-label="已加密">🔒</span>`
+        : "";
       const badge = item.badge
         ? `<span class="nav-badge">${escapeHtml(item.badge)}</span>`
         : "";
+      const trailingBadges = `${lockBadge}${badge}`;
 
       if (!hasChildren) {
         if (!item.url) return "";
         const active = isSelfActive ? " active" : "";
-        return `<li class="nav-item"><a class="nav-link${active}" href="${escapeHtml(item.url)}"><span>${escapeHtml(item.title)}</span>${badge}</a></li>`;
+        return `<li class="nav-item"><a class="nav-link${active}" href="${escapeHtml(item.url)}"><span>${escapeHtml(item.title)}</span>${trailingBadges}</a></li>`;
       }
 
       const childHasActive = navItemsContainSlug(item.children!, activeSlug);
@@ -110,7 +149,7 @@ function renderNavItems(items: NavItem[], activeSlug: string): string {
 
       if (item.url) {
         const active = isSelfActive ? " active" : "";
-        return `<li class="nav-item nav-branch${isCollapsed ? " is-collapsed" : ""}" data-nav-branch="${escapeHtml(item.key)}" data-has-active="${containsActive ? "true" : "false"}"><div class="nav-branch-row${isSelfActive ? " is-active" : ""}"><a class="nav-link${active}" href="${escapeHtml(item.url)}"><span>${escapeHtml(item.title)}</span>${badge}</a><button class="nav-branch-toggle" type="button" aria-expanded="${isCollapsed ? "false" : "true"}" aria-label="展开或收起子页面"><span class="nav-group-chevron" aria-hidden="true"></span></button></div><ul class="nav-sublist">${childrenHtml}</ul></li>`;
+        return `<li class="nav-item nav-branch${isCollapsed ? " is-collapsed" : ""}" data-nav-branch="${escapeHtml(item.key)}" data-has-active="${containsActive ? "true" : "false"}"><div class="nav-branch-row${isSelfActive ? " is-active" : ""}"><a class="nav-link${active}" href="${escapeHtml(item.url)}"><span>${escapeHtml(item.title)}</span>${trailingBadges}</a><button class="nav-branch-toggle" type="button" aria-expanded="${isCollapsed ? "false" : "true"}" aria-label="展开或收起子页面"><span class="nav-group-chevron" aria-hidden="true"></span></button></div><ul class="nav-sublist">${childrenHtml}</ul></li>`;
       }
 
       return `<li class="nav-item nav-branch${isCollapsed ? " is-collapsed" : ""}" data-nav-branch="${escapeHtml(item.key)}" data-has-active="${containsActive ? "true" : "false"}"><button class="nav-branch-folder" type="button" aria-expanded="${isCollapsed ? "false" : "true"}"><span>${escapeHtml(item.title)}</span><span class="nav-group-chevron" aria-hidden="true"></span></button><ul class="nav-sublist">${childrenHtml}</ul></li>`;
@@ -120,15 +159,18 @@ function renderNavItems(items: NavItem[], activeSlug: string): string {
 }
 
 export function renderPageHtml(opts: RenderPageOptions): string {
-  const { page, site, navGroups, prevPage, nextPage } = opts;
+  const { page, site, navGroups, prevPage, nextPage, encryptedEnvelope } = opts;
   const fm = page.frontmatter;
   const base = site.basePath;
   const isHome = fm.layout === "home";
-  const tocItems = page.toc.filter((t) => t.level >= 2 && t.level <= 4);
+  const isEncrypted = Boolean(encryptedEnvelope);
+  const tocItems = isEncrypted ? [] : page.toc.filter((t) => t.level >= 2 && t.level <= 4);
   const showToc = !isHome && tocItems.length > 0;
 
   const pageTitle = isHome ? site.title : `${fm.title} · ${site.title}`;
-  const description = fm.description ?? fm.subtitle ?? site.description;
+  const description = isEncrypted
+    ? "已加密笔记，输入口令后解锁阅读。"
+    : (fm.description ?? fm.subtitle ?? site.description);
 
   const navHtml = navGroups
     .map((group) => {
@@ -164,34 +206,45 @@ export function renderPageHtml(opts: RenderPageOptions): string {
     </div>`;
   }
 
-  const tocListItemsHtml = tocItems
-    .map(
-      (t) =>
-        `<li class="toc-item level-${t.level}"><a href="#${escapeHtml(t.id)}">${t.html ?? escapeHtml(t.text)}</a></li>`,
-    )
-    .join("\n");
+  const tocListItemsHtml = renderTocListItemsHtml(tocItems);
 
-  const tocHtml = showToc
-    ? `<aside class="toc-col" aria-label="本页大纲">
+  const tocHtml = isEncrypted
+    ? `<aside class="toc-col" aria-label="本页大纲" data-vault-toc-col hidden>
+        <div class="toc-title">本页目录</div>
+        <ul class="toc-list" data-vault-toc-list></ul>
+      </aside>`
+    : showToc
+      ? `<aside class="toc-col" aria-label="本页大纲">
         <div class="toc-title">本页目录</div>
         <ul class="toc-list">
           ${tocListItemsHtml}
         </ul>
       </aside>`
-    : "";
+      : "";
 
-  const mobileTocHtml = showToc
-    ? `<details class="mobile-toc" id="mobile-toc"><summary class="mobile-toc-summary"><span>本页目录（${tocItems.length}）</span><span class="callout-chevron" aria-hidden="true"></span></summary><ul class="mobile-toc-list">${tocListItemsHtml}</ul></details>`
-    : "";
+  const mobileTocHtml = isEncrypted
+    ? `<details class="mobile-toc" id="mobile-toc" data-vault-mobile-toc hidden><summary class="mobile-toc-summary"><span data-vault-mobile-toc-label>本页目录</span><span class="callout-chevron" aria-hidden="true"></span></summary><ul class="mobile-toc-list" data-vault-mobile-toc-list></ul></details>`
+    : showToc
+      ? `<details class="mobile-toc" id="mobile-toc"><summary class="mobile-toc-summary"><span>本页目录（${tocItems.length}）</span><span class="callout-chevron" aria-hidden="true"></span></summary><ul class="mobile-toc-list">${tocListItemsHtml}</ul></details>`
+      : "";
 
   const metaBits: string[] = [];
   if (fm.date) metaBits.push(`<span>写于 ${escapeHtml(fm.date)}</span>`);
   if (fm.updated) metaBits.push(`<span>更新于 ${escapeHtml(fm.updated)}</span>`);
-  if (!isHome) metaBits.push(`<span>约 ${page.wordCount} 字</span>`);
-  if (fm.tags && fm.tags.length > 0) {
+  if (isEncrypted) {
+    metaBits.push(`<span class="vault-pill" data-vault-pill>🔒 已加密</span>`);
+    metaBits.push(`<span data-vault-wordcount hidden></span>`);
+    metaBits.push(`<span class="vault-tags-slot" data-vault-tags hidden></span>`);
     metaBits.push(
-      ...fm.tags.map((t) => `<span class="tag-pill">${escapeHtml(t)}</span>`),
+      `<button class="vault-relock-btn" type="button" data-vault-relock hidden title="清除会话口令并重新锁定">🔒 重新锁定</button>`,
     );
+  } else {
+    if (!isHome) metaBits.push(`<span>约 ${page.wordCount} 字</span>`);
+    if (fm.tags && fm.tags.length > 0) {
+      metaBits.push(
+        ...fm.tags.map((t) => `<span class="tag-pill">${escapeHtml(t)}</span>`),
+      );
+    }
   }
   const metaHtml =
     metaBits.length > 0 ? `<div class="page-meta">${metaBits.join("")}</div>` : "";
@@ -215,24 +268,36 @@ export function renderPageHtml(opts: RenderPageOptions): string {
     const imgHtml = isGradient
       ? ""
       : `<div class="banner-media"><img src="${escapeHtml(joinBase(base, fm.banner))}" alt="" style="object-position:${escapeHtml(fm.bannerPosition ?? "center center")}" /></div>`;
-    const captionHtml = fm.bannerCaption
-      ? `<div class="banner-caption">${escapeHtml(fm.bannerCaption)}</div>`
-      : "";
+    const subtitleHtml = isEncrypted
+      ? `<p class="banner-subtitle" data-vault-subtitle hidden></p>`
+      : fm.subtitle
+        ? `<p class="banner-subtitle">${escapeHtml(fm.subtitle)}</p>`
+        : "";
+    const captionHtml = isEncrypted
+      ? `<div class="banner-caption" data-vault-caption hidden></div>`
+      : fm.bannerCaption
+        ? `<div class="banner-caption">${escapeHtml(fm.bannerCaption)}</div>`
+        : "";
     headerHtml = `<header class="page-banner${styleClass}${imageClass}">
       ${imgHtml}
       <div class="banner-content">
         ${breadcrumbsHtml}
         <h1 class="banner-title">${escapeHtml(fm.title)}</h1>
-        ${fm.subtitle ? `<p class="banner-subtitle">${escapeHtml(fm.subtitle)}</p>` : ""}
+        ${subtitleHtml}
         ${metaHtml}
         ${captionHtml}
       </div>
     </header>`;
   } else {
+    const subtitleHtml = isEncrypted
+      ? `<p class="page-subtitle" data-vault-subtitle hidden></p>`
+      : fm.subtitle
+        ? `<p class="page-subtitle">${escapeHtml(fm.subtitle)}</p>`
+        : "";
     headerHtml = `<header class="page-header">
       ${breadcrumbsHtml}
       <h1 class="page-title">${escapeHtml(fm.title)}</h1>
-      ${fm.subtitle ? `<p class="page-subtitle">${escapeHtml(fm.subtitle)}</p>` : ""}
+      ${subtitleHtml}
       ${metaHtml}
     </header>`;
   }
@@ -249,10 +314,12 @@ export function renderPageHtml(opts: RenderPageOptions): string {
               .map((child) => {
                 const extra = child.childCount
                   ? `<span class="home-card-count">${child.childCount} 篇子页</span>`
-                  : child.badge
-                    ? `<span class="nav-badge">${escapeHtml(child.badge)}</span>`
-                    : "";
-                return `<a class="home-card subpage-card" href="${escapeHtml(child.url)}">
+                  : child.encrypted
+                    ? `<span class="home-card-lock" title="已加密" aria-label="已加密">🔒</span>`
+                    : child.badge
+                      ? `<span class="nav-badge">${escapeHtml(child.badge)}</span>`
+                      : "";
+                return `<a class="home-card subpage-card${child.encrypted ? " is-encrypted" : ""}" href="${escapeHtml(child.url)}">
                   <span class="subpage-card-head"><span class="home-card-title">${escapeHtml(child.title)}</span>${extra}</span>
                   ${child.description ? `<p class="home-card-desc">${escapeHtml(child.description)}</p>` : ""}
                 </a>`;
@@ -262,21 +329,9 @@ export function renderPageHtml(opts: RenderPageOptions): string {
         </section>`
       : "";
 
-  const backlinksHtml =
-    page.backlinks.length > 0
-      ? `<section class="backlinks-panel" aria-label="反向引用">
-          <h2 class="backlinks-title">引用了本页的记录（${page.backlinks.length}）</h2>
-          <ul class="backlinks-list">
-            ${page.backlinks
-              .map((b) => {
-                const href = b.fromAnchor ? `${b.fromUrl}#${b.fromAnchor}` : b.fromUrl;
-                const text = b.fromLabel ? `${b.fromTitle} · ${b.fromLabel}` : b.fromTitle;
-                return `<li><a href="${escapeHtml(href)}"><span>↩</span><span>${escapeHtml(text)}</span></a></li>`;
-              })
-              .join("\n")}
-          </ul>
-        </section>`
-      : "";
+  const backlinksHtml = isEncrypted
+    ? `<div data-vault-backlinks hidden></div>`
+    : renderBacklinksHtml(page.backlinks);
 
   const pagerHtml =
     !isHome && (prevPage || nextPage)
@@ -543,8 +598,43 @@ export function renderPageHtml(opts: RenderPageOptions): string {
     </div>
   </div>`;
 
-  const notesToggleHtml = page.hasInlineNotes
-    ? `<button class="icon-btn" id="notes-toggle" type="button" aria-pressed="false" title="展开或折叠古籍夹注">夹注</button>`
+  const notesToggleHtml = isEncrypted
+    ? `<button class="icon-btn" id="notes-toggle" type="button" aria-pressed="false" title="展开或折叠古籍夹注" hidden>夹注</button>`
+    : page.hasInlineNotes
+      ? `<button class="icon-btn" id="notes-toggle" type="button" aria-pressed="false" title="展开或折叠古籍夹注">夹注</button>`
+      : "";
+
+  const safeVaultEnvelopeJson = encryptedEnvelope
+    ? JSON.stringify(encryptedEnvelope).replace(/</g, "\\u003c")
+    : "";
+
+  const proseContentHtml = isEncrypted
+    ? `<section class="vault-gate" data-vault-gate aria-label="加密笔记解锁">
+        <div class="vault-gate-icon" aria-hidden="true">🔒</div>
+        <h2 class="vault-gate-title">此笔记已加密</h2>
+        <p class="vault-gate-desc">正文、目录与摘要均以本地密文保存，输入口令后在当前浏览器中解密阅读。</p>
+        <form class="vault-form" data-vault-form>
+          <div class="vault-input-row">
+            <input class="vault-input" type="password" name="passphrase" data-vault-input placeholder="输入解锁口令…" autocomplete="current-password" required />
+            <button class="vault-vis-btn" type="button" data-vault-toggle-vis aria-label="显示或隐藏口令" title="显示或隐藏口令">👁</button>
+          </div>
+          <div class="vault-actions-row">
+            <label class="vault-remember">
+              <input type="checkbox" data-vault-remember checked />
+              <span>本次会话内记住解锁状态</span>
+            </label>
+            <button class="vault-submit-btn" type="submit" data-vault-submit>解锁阅读</button>
+          </div>
+          <p class="vault-error" data-vault-error role="alert" hidden></p>
+        </form>
+      </section>
+      <div class="vault-decrypted" data-vault-body hidden></div>
+      <script id="folia-vault-payload" type="application/json">${safeVaultEnvelopeJson}</script>`
+    : `${page.html}
+          ${opts.homeCardsHtml ?? ""}`;
+
+  const vaultScriptHtml = isEncrypted
+    ? `<script src="${escapeHtml(joinBase(base, "assets/vault.js"))}" defer></script>`
     : "";
 
   const customFontsLink = opts.hasCustomFontsCss
@@ -567,7 +657,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
     : "";
 
   return `<!DOCTYPE html>
-<html lang="${escapeHtml(site.lang)}" style="--font-size:${initialFontSize}px" data-theme="${escapeHtml(fm.theme ?? site.defaultTheme)}" data-default-theme="${escapeHtml(site.defaultTheme)}" data-page-theme="${escapeHtml(fm.theme ?? "")}" data-typeset="${appDefaults.typeset}" data-default-typeset="${appDefaults.typeset}" data-punctuation="${appDefaults.punctuation}" data-default-punctuation="${appDefaults.punctuation}" data-surface="${escapeHtml(appDefaults.surface)}" data-default-surface="${escapeHtml(appDefaults.surface)}" data-unit-callout="${escapeHtml(initialUnits.callout)}" data-default-unit-callout="${escapeHtml(initialUnits.callout)}" data-unit-math="${escapeHtml(initialUnits.mathEnv)}" data-default-unit-math="${escapeHtml(initialUnits.mathEnv)}" data-unit-timeline="${escapeHtml(initialUnits.timeline)}" data-default-unit-timeline="${escapeHtml(initialUnits.timeline)}" data-unit-container="${escapeHtml(initialUnits.container)}" data-default-unit-container="${escapeHtml(initialUnits.container)}" data-unit-wikilink="${escapeHtml(initialUnits.wikilink)}" data-default-unit-wikilink="${escapeHtml(initialUnits.wikilink)}" data-font="${escapeHtml(initialFont)}" data-default-font="${escapeHtml(appDefaults.font)}" data-page-font="${escapeHtml(fm.fontStyle ?? "")}" data-font-size="${initialFontSize}" data-default-font-size="${initialFontSize}" data-scale="${escapeHtml(appDefaults.scale)}" data-default-scale="${escapeHtml(appDefaults.scale)}" data-math-title="${escapeHtml(appDefaults.mathTitle)}" data-default-math-title="${escapeHtml(appDefaults.mathTitle)}" data-base-path="${escapeHtml(base)}">
+<html lang="${escapeHtml(site.lang)}" style="--font-size:${initialFontSize}px" data-theme="${escapeHtml(fm.theme ?? site.defaultTheme)}" data-default-theme="${escapeHtml(site.defaultTheme)}" data-page-theme="${escapeHtml(fm.theme ?? "")}" data-typeset="${appDefaults.typeset}" data-default-typeset="${appDefaults.typeset}" data-punctuation="${appDefaults.punctuation}" data-default-punctuation="${appDefaults.punctuation}" data-surface="${escapeHtml(appDefaults.surface)}" data-default-surface="${escapeHtml(appDefaults.surface)}" data-unit-callout="${escapeHtml(initialUnits.callout)}" data-default-unit-callout="${escapeHtml(initialUnits.callout)}" data-unit-math="${escapeHtml(initialUnits.mathEnv)}" data-default-unit-math="${escapeHtml(initialUnits.mathEnv)}" data-unit-timeline="${escapeHtml(initialUnits.timeline)}" data-default-unit-timeline="${escapeHtml(initialUnits.timeline)}" data-unit-container="${escapeHtml(initialUnits.container)}" data-default-unit-container="${escapeHtml(initialUnits.container)}" data-unit-wikilink="${escapeHtml(initialUnits.wikilink)}" data-default-unit-wikilink="${escapeHtml(initialUnits.wikilink)}" data-font="${escapeHtml(initialFont)}" data-default-font="${escapeHtml(appDefaults.font)}" data-page-font="${escapeHtml(fm.fontStyle ?? "")}" data-font-size="${initialFontSize}" data-default-font-size="${initialFontSize}" data-scale="${escapeHtml(appDefaults.scale)}" data-default-scale="${escapeHtml(appDefaults.scale)}" data-math-title="${escapeHtml(appDefaults.mathTitle)}" data-default-math-title="${escapeHtml(appDefaults.mathTitle)}" data-base-path="${escapeHtml(base)}"${isEncrypted ? ` data-encrypted="true" data-page-slug="${escapeHtml(page.slug)}"` : ""}>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -617,8 +707,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
         ${headerHtml}
         ${mobileTocHtml}
         <div class="prose">
-          ${page.html}
-          ${opts.homeCardsHtml ?? ""}
+          ${proseContentHtml}
         </div>
         ${subpagesHtml}
         ${backlinksHtml}
@@ -645,6 +734,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
 
   <script src="${escapeHtml(joinBase(base, "assets/typeset.js"))}" defer></script>
   <script src="${escapeHtml(joinBase(base, "assets/client.js"))}" defer></script>
+  ${vaultScriptHtml}
   ${liveReloadScript}
 </body>
 </html>

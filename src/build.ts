@@ -2,14 +2,23 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statS
 import { basename, dirname, join, relative, resolve } from "node:path";
 import yaml from "js-yaml";
 import { loadGlobalMacros, loadSiteConfig, parseCliArgs } from "./config.ts";
+import {
+  decryptPageForBuild,
+  encryptString,
+  isSealedBody,
+  pageAad,
+  resolvePassphrase,
+  type ScryptParams,
+} from "./crypto.ts";
 import { buildSubsetFonts, copyKatexAssets } from "./fonts.ts";
 import { resolveMacrosForFile } from "./macros.ts";
 import { renderInlineMathPreview, renderMarkdown } from "./markdown.ts";
-import { renderPageHtml } from "./theme/layout.ts";
+import { renderBacklinksHtml, renderPageHtml, renderTocListItemsHtml } from "./theme/layout.ts";
 import type {
   AnchorTarget,
   BreadcrumbItem,
   ChildPageSummary,
+  EncryptedPagePayload,
   LinkPreviewItem,
   NavGroup,
   NavItem,
@@ -21,6 +30,24 @@ import type {
 } from "./types.ts";
 
 export const ENGINE_ROOT = resolve(import.meta.dir, "..");
+const LOCKED_EXCERPT = "已加密笔记 · 输入口令解锁阅读";
+let cachedVaultBundle: string | null = null;
+
+async function buildVaultClientBundle(bustCache = false): Promise<string> {
+  if (cachedVaultBundle && !bustCache) return cachedVaultBundle;
+  const entry = resolve(ENGINE_ROOT, "src/theme/vault.ts");
+  const out = await Bun.build({
+    entrypoints: [entry],
+    target: "browser",
+    minify: true,
+  });
+  if (!out.success || out.outputs.length === 0) {
+    const details = out.logs.map((l) => l.message).join("; ");
+    throw new Error(`Failed to bundle vault.js: ${details}`);
+  }
+  cachedVaultBundle = await out.outputs[0].text();
+  return cachedVaultBundle;
+}
 
 function walkMarkdownFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -119,30 +146,43 @@ function loadSectionMeta(contentRoot: string): Map<string, SectionMeta> {
   map.set("_root", { title: "导览", order: 0 });
   if (!existsSync(contentRoot)) return map;
 
-  const walkDirs = (dir: string, prefix: string) => {
+  const walkDirs = (dir: string, prefix: string, parentEncrypted: boolean) => {
     for (const entry of readdirSync(dir)) {
       if (entry.startsWith(".") || entry.startsWith("_")) continue;
       const full = join(dir, entry);
       if (!statSync(full).isDirectory()) continue;
       const relKey = prefix ? `${prefix}/${entry}` : entry;
       const metaPath = join(full, "_section.yaml");
+      let encrypted = parentEncrypted;
       if (existsSync(metaPath)) {
         const parsed = (yaml.load(readFileSync(metaPath, "utf8")) as Partial<SectionMeta>) ?? {};
+        if (typeof parsed.encrypted === "boolean") {
+          encrypted = parsed.encrypted;
+        }
         map.set(relKey, {
           title: parsed.title ?? entry,
           order: parsed.order ?? 50,
           collapsed: parsed.collapsed,
+          encrypted,
           description: parsed.description,
         });
       } else {
-        map.set(relKey, { title: entry, order: 50 });
+        map.set(relKey, { title: entry, order: 50, encrypted });
       }
-      walkDirs(full, relKey);
+      walkDirs(full, relKey, encrypted);
     }
   };
 
-  walkDirs(contentRoot, "");
+  walkDirs(contentRoot, "", false);
   return map;
+}
+
+function isFolderEncrypted(relPath: string, sectionMeta: Map<string, SectionMeta>): boolean {
+  const normalized = relPath.replace(/\\/g, "/");
+  const parts = normalized.split("/");
+  if (parts.length <= 1) return false;
+  const folderKey = parts.slice(0, -1).join("/");
+  return sectionMeta.get(folderKey)?.encrypted === true;
 }
 
 function sortNavItems(items: NavItem[]): void {
@@ -208,6 +248,12 @@ export interface BuildOptions {
   bustConfigCache?: boolean;
   /** Skip Python font subsetting (useful for fast unit tests) */
   skipFonts?: boolean;
+  /** Optional vault passphrase override (otherwise reads FOLIA_PASSPHRASE or .folia-passphrase) */
+  passphrase?: string;
+  /** Fail build if any encrypted page is unsealed plaintext on disk */
+  requireSealed?: boolean;
+  /** Optional scrypt parameters for HTML payload encryption (tests may pass lighter params) */
+  scryptParams?: Partial<ScryptParams>;
 }
 
 export interface BuildResult {
@@ -234,13 +280,50 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
 
   const pages: PageRecord[] = [];
   const anchorIndex = new Map<string, AnchorTarget>();
+  const warnings: string[] = [];
+  const vaultPassphrase = resolvePassphrase(siteRoot, opts.passphrase);
+  const requireSealed =
+    Boolean(opts.requireSealed) || process.env.FOLIA_REQUIRE_SEALED === "1";
 
-  // Pass 1: parse frontmatter, resolve 3-tier macros, and index all headings/anchors
+  // Pass 1: parse frontmatter, decrypt sealed sources in memory, resolve 3-tier macros, and index anchors
   for (const filePath of files) {
     const relPath = relative(contentRoot, filePath);
     const raw = readFileSync(filePath, "utf8");
     const fallbackTitle = basename(filePath, ".md");
-    const { frontmatter, body } = parseFrontmatter(raw, fallbackTitle);
+    const parsedPage = parseFrontmatter(raw, fallbackTitle);
+    let frontmatter = parsedPage.frontmatter;
+    let body = parsedPage.body;
+
+    const inheritedEncrypted = isFolderEncrypted(relPath, sectionMeta);
+    const bodyIsSealed = isSealedBody(body);
+    const encrypted =
+      frontmatter.encrypted === false && !bodyIsSealed
+        ? false
+        : frontmatter.encrypted === true || inheritedEncrypted || bodyIsSealed;
+
+    let wasSealed = false;
+    if (encrypted) {
+      if (!vaultPassphrase) {
+        throw new Error(
+          `Encrypted page "${relPath}" requires a vault passphrase. Set FOLIA_PASSPHRASE, create .folia-passphrase, or pass --passphrase.`,
+        );
+      }
+      if (bodyIsSealed) {
+        const decrypted = decryptPageForBuild(frontmatter, body, vaultPassphrase);
+        frontmatter = decrypted.frontmatter;
+        body = decrypted.body;
+        wasSealed = decrypted.wasSealed;
+      } else if (requireSealed) {
+        throw new Error(
+          `Unsealed plaintext detected in encrypted page "${relPath}". Run vault encrypt before building in strict mode.`,
+        );
+      } else {
+        warnings.push(
+          `[encrypted] ${relPath} is currently plaintext on disk; run vault encrypt before committing.`,
+        );
+      }
+    }
+
     const { slug, url, sectionKey } = computeSlugAndUrl(relPath, site.basePath);
     const macros = resolveMacrosForFile(contentRoot, filePath, globalMacros, frontmatter.macros);
     const plainText = stripToPlainText(body);
@@ -269,8 +352,8 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
       pageUrl: url,
       pageTitle: frontmatter.title,
       label: frontmatter.title,
-      kind: "page",
-      excerpt: pageExcerpt,
+      kind: encrypted ? "encrypted" : "page",
+      excerpt: encrypted ? LOCKED_EXCERPT : pageExcerpt,
     });
     for (const anchor of pass1.anchors) {
       anchorIndex.set(anchor.id, anchor);
@@ -295,11 +378,12 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
       childPages: [],
       wordCount: countWords(plainText),
       hasInlineNotes: pass1.hasInlineNotes,
+      encrypted,
+      wasSealed,
     });
   }
 
   // Pass 2: render full HTML, resolve cross-page wikilinks, collect backlinks & warnings
-  const warnings: string[] = [];
   const pageBySlug = new Map(pages.map((p) => [p.slug, p]));
 
   for (const page of pages) {
@@ -326,7 +410,7 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
 
     // Refresh anchorIndex with Pass 2 anchors that carry KaTeX-rendered preview HTML
     const pageAnchor = anchorIndex.get(page.slug);
-    if (pageAnchor) {
+    if (pageAnchor && !page.encrypted) {
       const pageLabelHtml = renderInlineMathPreview(page.frontmatter.title, page.macros);
       const pageExcerptHtml = renderInlineMathPreview(
         (page.frontmatter.description ?? page.frontmatter.subtitle ?? "").trim(),
@@ -344,6 +428,8 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
       if (!target) continue;
       const targetPage = pageBySlug.get(target.pageSlug);
       if (!targetPage || targetPage.slug === page.slug) continue;
+      // Never leak references from an encrypted page onto a public page's backlinks panel
+      if (page.encrypted && !targetPage.encrypted) continue;
 
       const dedupeKey = `${page.slug}#${link.fromAnchor ?? ""}`;
       const exists = targetPage.backlinks.some(
@@ -426,6 +512,7 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
         order: page.frontmatter.order ?? 100,
         badge,
         collapsed: page.frontmatter.collapsed,
+        encrypted: page.encrypted || undefined,
       };
       group.items.push(item);
       navItemBySlug.set(page.slug, { item, parentList: group.items });
@@ -445,6 +532,7 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
         order: page.frontmatter.order ?? 100,
         badge,
         collapsed: page.frontmatter.collapsed,
+        encrypted: page.encrypted || undefined,
       };
       group.items.push(item);
       navItemBySlug.set(page.slug, { item, parentList: group.items });
@@ -464,6 +552,7 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
       node.order = page.frontmatter.order ?? folderMeta?.order ?? 100;
       node.badge = badge;
       node.collapsed = page.frontmatter.collapsed ?? folderMeta?.collapsed;
+      node.encrypted = page.encrypted || undefined;
       const parentList =
         folderSegs.length === 1
           ? group.items
@@ -483,6 +572,7 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
         order: page.frontmatter.order ?? 100,
         badge,
         collapsed: page.frontmatter.collapsed,
+        encrypted: page.encrypted || undefined,
       };
       targetList.push(item);
       navItemBySlug.set(page.slug, { item, parentList: targetList });
@@ -548,9 +638,10 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
                   summaries.push({
                     title: childPage.frontmatter.title,
                     url: childPage.url,
-                    description: buildPageExcerpt(childPage),
+                    description: childPage.encrypted ? LOCKED_EXCERPT : buildPageExcerpt(childPage),
                     badge: child.badge,
                     childCount: subCount > 0 ? subCount : undefined,
+                    encrypted: childPage.encrypted || undefined,
                   });
                 }
               } else {
@@ -605,6 +696,11 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
   cpSync(resolve(ENGINE_ROOT, "src/theme/styles.css"), join(outDir, "assets/styles.css"));
   cpSync(resolve(ENGINE_ROOT, "src/theme/typeset.js"), join(outDir, "assets/typeset.js"));
   cpSync(resolve(ENGINE_ROOT, "src/theme/client.js"), join(outDir, "assets/client.js"));
+  const hasAnyEncrypted = pages.some((p) => p.encrypted);
+  if (hasAnyEncrypted) {
+    const vaultJs = await buildVaultClientBundle(opts.bustConfigCache);
+    writeFileSync(join(outDir, "assets/vault.js"), vaultJs, "utf8");
+  }
   cpSync(
     resolve(ENGINE_ROOT, "assets/mascot-default.webp"),
     join(outDir, "assets/mascot-default.webp"),
@@ -634,6 +730,7 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
         `${p.frontmatter.title} ${p.frontmatter.subtitle ?? ""} ${(p.frontmatter.tags ?? []).join(" ")} ${p.plainText}`,
     ),
     "标点风格全角半角",
+    "已加密笔记输入口令解锁阅读重新锁定口令错误正在解密记住本次会话显示隐藏密钥",
     // Keep CJK halt punctuation and Source Han Serif ASCII punctuation in the subset.
     "（）［］｛｝、【】《》「」『』“”‘’〈〉〔〕〖〗〘〙〚〛〝〞〟·・——……!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~",
     "本页目录导览搜索输入关键词匹配笔记夹注色板外观版面模板书页卡片论文衬线无紧中宽留白中点括号恢复默认配置情景预设柔雾拉丁手稿英式现代编号标签眉标证毕符日期格式复制导入应用关闭点分中文柔雾粉蓝经典藏青暖纸书卷上一篇下一篇引用了本页的记录脚注展开收起日志定理引理命题推论定义注记例证明复制已复制按月份跳转切换倒序正序共条记录章节回到顶部正文字号按单元拆调样式提示卡片数学环境时间线通用容器双链色条边框仅底色无底色流式顶线下划线子页面含篇目录",
@@ -644,7 +741,14 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
     : buildSubsetFonts(ENGINE_ROOT, site, outDir, cacheDir, corpus);
 
   // Build automatic home directory cards for layout: home (shows top-level docs & folder indices cleanly)
-  const homeCardItems: { kicker: string; title: string; url: string; desc: string; count?: number }[] = [];
+  const homeCardItems: {
+    kicker: string;
+    title: string;
+    url: string;
+    desc: string;
+    count?: number;
+    encrypted?: boolean;
+  }[] = [];
   for (const group of navGroups) {
     const secTitle = group.title;
     for (const item of group.items) {
@@ -656,8 +760,9 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
           kicker: secTitle,
           title: doc.frontmatter.title,
           url: doc.url,
-          desc: buildPageExcerpt(doc),
+          desc: doc.encrypted ? LOCKED_EXCERPT : buildPageExcerpt(doc),
           count: subCount > 0 ? subCount : undefined,
+          encrypted: doc.encrypted || undefined,
         });
       } else if (item.children && item.children.length > 0) {
         if (item.collapsed) {
@@ -682,8 +787,9 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
               kicker: `${secTitle} · ${item.title}`,
               title: doc.frontmatter.title,
               url: doc.url,
-              desc: buildPageExcerpt(doc),
+              desc: doc.encrypted ? LOCKED_EXCERPT : buildPageExcerpt(doc),
               count: subCount > 0 ? subCount : undefined,
+              encrypted: doc.encrypted || undefined,
             });
           }
         }
@@ -696,8 +802,10 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
       .map((card) => {
         const countBadge = card.count
           ? `<span class="home-card-count">${card.count} 篇</span>`
-          : "";
-        return `<a class="home-card" href="${escapeHtml(card.url)}">
+          : card.encrypted
+            ? `<span class="home-card-lock" title="已加密" aria-label="已加密">🔒</span>`
+            : "";
+        return `<a class="home-card${card.encrypted ? " is-encrypted" : ""}" href="${escapeHtml(card.url)}">
           <span class="home-card-meta"><span class="home-card-kicker">${escapeHtml(card.kicker)}</span>${countBadge}</span>
           <span class="home-card-title">${escapeHtml(card.title)}</span>
           <p class="home-card-desc">${escapeHtml(card.desc)}</p>
@@ -717,6 +825,30 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
     const nextPage =
       docIdx >= 0 && docIdx < orderedDocs.length - 1 ? orderedDocs[docIdx + 1] : undefined;
 
+    let encryptedEnvelope = undefined;
+    if (page.encrypted && vaultPassphrase) {
+      const tocItems = page.toc.filter((t) => t.level >= 2 && t.level <= 4);
+      const payload: EncryptedPagePayload = {
+        html: page.html,
+        tocHtml: renderTocListItemsHtml(tocItems),
+        tocCount: tocItems.length,
+        ...(page.frontmatter.subtitle ? { subtitle: page.frontmatter.subtitle } : {}),
+        ...(page.frontmatter.tags && page.frontmatter.tags.length > 0
+          ? { tags: page.frontmatter.tags }
+          : {}),
+        wordCount: page.wordCount,
+        hasInlineNotes: page.hasInlineNotes,
+        ...(page.frontmatter.bannerCaption ? { bannerCaption: page.frontmatter.bannerCaption } : {}),
+        ...(page.backlinks.length > 0 ? { backlinksHtml: renderBacklinksHtml(page.backlinks) } : {}),
+      };
+      encryptedEnvelope = encryptString(
+        JSON.stringify(payload),
+        vaultPassphrase,
+        pageAad(page.slug),
+        { scrypt: opts.scryptParams },
+      );
+    }
+
     const html = renderPageHtml({
       page,
       site,
@@ -727,26 +859,43 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
       hasFavicon,
       devLiveReload: opts.devLiveReload,
       homeCardsHtml: page.frontmatter.layout === "home" ? homeCardsHtml : undefined,
+      encryptedEnvelope,
     });
     writeFileSync(outFile, html, "utf8");
   }
 
-  // Write local full-text search index
-  const searchIndex: SearchIndexItem[] = pages.map((p) => ({
-    title: p.frontmatter.title,
-    subtitle: p.frontmatter.subtitle,
-    url: p.url,
-    section: pageSectionTrail.get(p.slug) ?? sectionMeta.get(p.sectionKey)?.title ?? "笔记",
-    tags: p.frontmatter.tags ?? [],
-    headings: p.toc.map((t) => ({ id: t.id, text: t.text })),
-    excerpt: p.plainText.slice(0, 120),
-    content: p.plainText,
-  }));
+  // Write local full-text search index (encrypted pages are strictly excluded)
+  const searchIndex: SearchIndexItem[] = pages
+    .filter((p) => !p.encrypted)
+    .map((p) => ({
+      title: p.frontmatter.title,
+      subtitle: p.frontmatter.subtitle,
+      url: p.url,
+      section: pageSectionTrail.get(p.slug) ?? sectionMeta.get(p.sectionKey)?.title ?? "笔记",
+      tags: p.frontmatter.tags ?? [],
+      headings: p.toc.map((t) => ({ id: t.id, text: t.text })),
+      excerpt: p.plainText.slice(0, 120),
+      content: p.plainText,
+    }));
   writeFileSync(join(outDir, "search-index.json"), JSON.stringify(searchIndex), "utf8");
 
-  // Write compact anchor preview map for WikiLink hover popovers
+  // Write compact anchor preview map for WikiLink hover popovers (no encrypted plaintext leaked)
+  const encryptedSlugs = new Set(pages.filter((p) => p.encrypted).map((p) => p.slug));
   const linkPreviews: Record<string, LinkPreviewItem> = {};
   for (const [key, target] of anchorIndex.entries()) {
+    if (encryptedSlugs.has(target.pageSlug)) {
+      if (key !== target.pageSlug) continue;
+      linkPreviews[key] = {
+        id: target.id,
+        pageSlug: target.pageSlug,
+        pageUrl: target.pageUrl,
+        pageTitle: target.pageTitle,
+        label: target.pageTitle,
+        kind: "encrypted",
+        excerpt: LOCKED_EXCERPT,
+      };
+      continue;
+    }
     linkPreviews[key] = {
       id: target.id,
       pageSlug: target.pageSlug,
@@ -776,6 +925,8 @@ if (import.meta.main) {
     rootDir: cli.rootDir,
     basePath: cli.basePath,
     checkOnly: cli.checkOnly,
+    passphrase: cli.passphrase,
+    requireSealed: cli.requireSealed,
   });
   console.log(
     `[folia-neo] ${cli.checkOnly ? "Checked" : "Built"} ${result.pageCount} pages in ${result.elapsedMs.toFixed(0)}ms` +

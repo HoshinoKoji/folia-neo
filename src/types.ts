@@ -160,6 +160,8 @@ export interface PageFrontmatter {
   bannerCaption?: string;
   /** Hide page from sidebar navigation */
   hidden?: boolean;
+  /** Encrypt this page in repository source and built HTML output */
+  encrypted?: boolean;
   /** Page-local KaTeX macros merged over global + section macros */
   macros?: Record<string, string>;
   /** Custom font style hint ("serif" | "sans") */
@@ -178,6 +180,7 @@ export interface SectionMeta {
   title: string;
   order: number;
   collapsed?: boolean;
+  encrypted?: boolean;
   description?: string;
   macros?: Record<string, string>;
 }
@@ -193,6 +196,7 @@ export interface ChildPageSummary {
   description?: string;
   badge?: string;
   childCount?: number;
+  encrypted?: boolean;
 }
 
 export interface TocItem {
@@ -245,6 +249,7 @@ export interface NavItem {
   order: number;
   badge?: string;
   collapsed?: boolean;
+  encrypted?: boolean;
   children?: NavItem[];
 }
 
@@ -275,6 +280,20 @@ export interface PageRecord {
   childPages: ChildPageSummary[];
   wordCount: number;
   hasInlineNotes: boolean;
+  encrypted: boolean;
+  wasSealed: boolean;
+}
+
+export interface EncryptedPagePayload {
+  html: string;
+  tocHtml: string;
+  tocCount: number;
+  subtitle?: string;
+  tags?: string[];
+  wordCount: number;
+  hasInlineNotes: boolean;
+  bannerCaption?: string;
+  backlinksHtml?: string;
 }
 
 export interface SearchIndexItem {

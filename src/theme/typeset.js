@@ -15,7 +15,7 @@
   const excluded = [
     "code,pre,kbd,samp,.katex,.katex-display,script,style,svg,textarea,input,[data-tex]",
     "button,select,label,[role=button],[role=dialog],[contenteditable]",
-    ".appearance-panel,.timeline-toolbar,.home-grid,.subpages-panel,.breadcrumbs",
+    ".appearance-panel,.timeline-toolbar,.home-grid,.subpages-panel,.breadcrumbs,.vault-gate",
   ].join(",");
   const block = "address,article,aside,blockquote,br,caption,dd,details,div,dl,dt,figcaption,figure,footer,h1,h2,h3,h4,h5,h6,header,hr,li,main,nav,ol,p,section,summary,table,td,th,tr,ul,.inline-note";
   const endsWord = /[\p{L}\p{N}\p{M}]$/u;
@@ -440,7 +440,7 @@
   }
 
   let punctuation = "fullwidth";
-  function refresh() {
+  function refresh(forcePunctuation = false) {
     const mode = document.documentElement.dataset.typeset;
     const stats = document.querySelector("[data-typeset-stats]");
     const start = performance.now();
@@ -449,7 +449,7 @@
     // before moving any live atoms into the new line fragments.
     paragraphs.forEach(restore);
     const style = document.documentElement.dataset.punctuation || "fullwidth";
-    if (style !== punctuation) {
+    if (forcePunctuation || style !== punctuation) {
       document.querySelectorAll(content).forEach(el => {
         if (!el.parentElement?.closest(content)) applyPunctuation(el, style);
       });

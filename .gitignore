@@ -7,3 +7,4 @@ demo/.cache/
 *.log
 __pycache__/
 *.pyc
+.folia-passphrase
