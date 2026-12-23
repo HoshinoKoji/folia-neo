@@ -479,7 +479,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
     <div class="template-dialog">
       <div class="template-head">
         <span>运行时模板与预设</span>
-        <button class="template-close" id="template-close" type="button" aria-label="关闭模板配置">×</button>
+        <button class="template-close" id="template-close" type="button" aria-label="关闭模板配置"><svg class="icon-svg" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><line x1="4" y1="4" x2="12" y2="12" /><line x1="12" y1="4" x2="4" y2="12" /></svg></button>
       </div>
       <div class="template-body">
         <section class="template-section">
@@ -674,12 +674,12 @@ export function renderPageHtml(opts: RenderPageOptions): string {
 <body${fm.calloutStyle ? ` data-callout-style="${escapeHtml(fm.calloutStyle)}"` : ""}>
   <header class="topbar">
     <div class="topbar-left">
-      <button class="icon-btn icon-btn-circle menu-btn" id="menu-toggle" type="button" aria-label="切换侧边栏" title="收起或展开侧边栏" aria-expanded="true">☰</button>
+      <button class="icon-btn icon-btn-circle menu-btn" id="menu-toggle" type="button" aria-label="切换侧边栏" title="收起或展开侧边栏" aria-expanded="true"><svg class="icon-svg" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" focusable="false"><line x1="2.5" y1="4" x2="13.5" y2="4" /><line x1="2.5" y1="8" x2="13.5" y2="8" /><line x1="2.5" y1="12" x2="13.5" y2="12" /></svg></button>
       <a class="brand" href="${escapeHtml(base)}">${escapeHtml(site.title)}</a>
     </div>
     <div class="topbar-right">
       <button class="search-trigger" id="search-trigger" type="button" aria-label="搜索笔记">
-        <span>⌕</span>
+        <svg class="icon-svg" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="4.5" /><line x1="10.2" y1="10.2" x2="13.5" y2="13.5" /></svg>
         <span class="search-label">搜索</span>
         <kbd>/</kbd>
       </button>
@@ -689,7 +689,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
         <button class="icon-btn" id="theme-toggle" type="button" aria-expanded="false" title="外观与排版模板">外观</button>
         ${appearancePanelHtml}
       </div>
-      <button class="icon-btn icon-btn-circle" id="mode-toggle" type="button" aria-label="切换明暗模式" title="切换明暗模式">☀</button>
+      <button class="icon-btn icon-btn-circle" id="mode-toggle" type="button" aria-label="切换明暗模式" title="切换明暗模式"><svg class="icon-svg icon-sun" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="3" /><line x1="8" y1="1.75" x2="8" y2="3" /><line x1="8" y1="13" x2="8" y2="14.25" /><line x1="1.75" y1="8" x2="3" y2="8" /><line x1="13" y1="8" x2="14.25" y2="8" /><line x1="3.58" y1="3.58" x2="4.46" y2="4.46" /><line x1="11.54" y1="11.54" x2="12.42" y2="12.42" /><line x1="12.42" y1="3.58" x2="11.54" y2="4.46" /><line x1="4.46" y1="11.54" x2="3.58" y2="12.42" /></svg><svg class="icon-svg icon-moon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 2.5a3.9 3.9 0 0 0 5.5 5.5A5.5 5.5 0 1 1 8 2.5Z" /></svg></button>
     </div>
   </header>
 
@@ -719,12 +719,12 @@ export function renderPageHtml(opts: RenderPageOptions): string {
     ${tocHtml}
   </div>
 
-  <button class="back-to-top" id="back-to-top" type="button" aria-label="返回顶部" title="返回顶部">↑</button>
+  <button class="back-to-top" id="back-to-top" type="button" aria-label="返回顶部" title="返回顶部"><svg class="icon-svg" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="8" y1="13" x2="8" y2="3" /><polyline points="4 7 8 3 12 7" /></svg></button>
 
   <div class="search-backdrop" id="search-backdrop" role="dialog" aria-modal="true" aria-label="全站搜索">
     <div class="search-dialog">
       <div class="search-input-wrap">
-        <span>⌕</span>
+        <svg class="icon-svg search-input-icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="4.5" /><line x1="10.2" y1="10.2" x2="13.5" y2="13.5" /></svg>
         <input class="search-input" id="search-input" type="search" placeholder="搜索标题、日期、章节或正文关键词…" autocomplete="off" />
       </div>
       <div class="search-results" id="search-results"></div>

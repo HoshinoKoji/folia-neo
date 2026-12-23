@@ -546,6 +546,23 @@ img {
   padding: 0;
 }
 
+.icon-svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+#mode-toggle .icon-moon {
+  display: none;
+}
+
+[data-mode="dark"] #mode-toggle .icon-sun {
+  display: none;
+}
+
+[data-mode="dark"] #mode-toggle .icon-moon {
+  display: block;
+}
+
 .icon-btn:hover,
 .search-trigger:hover {
   border-color: var(--primary);
@@ -3007,6 +3024,10 @@ details.mobile-toc[open] .callout-chevron::after {
   gap: 10px;
   padding: 14px 18px;
   border-bottom: 1px solid var(--border);
+}
+
+.search-input-icon {
+  color: var(--fg-muted);
 }
 
 .search-input {

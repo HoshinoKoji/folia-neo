@@ -151,7 +151,9 @@
   const applyMode = (mode) => {
     root.dataset.mode = mode;
     const btn = document.getElementById("mode-toggle");
-    if (btn) btn.textContent = mode === "dark" ? "☾" : "☀";
+    if (btn) {
+      btn.title = mode === "dark" ? "切换到浅色模式" : "切换到深色模式";
+    }
   };
   applyMode(
     savedMode === "dark" || savedMode === "light"
@@ -1793,7 +1795,7 @@
     lightboxEl.setAttribute("aria-label", "图片与图表预览");
     lightboxEl.innerHTML =
       `<div class="lightbox-content">` +
-      `<button class="lightbox-close" type="button" aria-label="关闭预览">×</button>` +
+      `<button class="lightbox-close" type="button" aria-label="关闭预览"><svg class="icon-svg" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><line x1="4" y1="4" x2="12" y2="12" /><line x1="12" y1="4" x2="4" y2="12" /></svg></button>` +
       `<div class="lightbox-stage"></div>` +
       `<div class="lightbox-caption"></div>` +
       `</div>`;

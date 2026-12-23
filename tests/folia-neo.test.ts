@@ -707,7 +707,14 @@ describe("inline KaTeX punctuation line breaking", () => {
     const html = readFileSync(join(res.outDir, "math/notes/index.html"), "utf8");
     expect(html).toContain('localStorage.getItem("folia-sidebar")');
     expect(html).toContain('id="menu-toggle"');
-    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('aria-expanded="true"><svg class="icon-svg"');
+    expect(html).toContain('class="icon-svg icon-sun"');
+    expect(html).toContain('class="icon-svg icon-moon"');
+    expect(html).not.toContain(">☰</button>");
+    expect(html).not.toContain("<span>⌕</span>");
+    expect(html).not.toContain(">☀</button>");
+    expect(html).not.toContain(">↑</button>");
+    expect(html).not.toContain(">×</button>");
 
     const css = readFileSync(join(res.outDir, "assets/styles.css"), "utf8");
     expect(css).toContain('[data-sidebar="collapsed"] .sidebar');
