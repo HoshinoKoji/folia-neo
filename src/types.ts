@@ -1,4 +1,5 @@
 export type PageLayout = "doc" | "timeline" | "home";
+export type PageVisibility = "public" | "private";
 
 export type TypesetMode = "off" | "justify" | "ragged";
 export type PunctuationStyle = "fullwidth" | "halfwidth";
@@ -115,6 +116,11 @@ export interface SiteConfig {
    * Can be overridden via SITE_BASE_PATH or `--base-path`.
    */
   basePath: string;
+  /**
+   * URL path prefix used for pages with `visibility: "private"` (default "private",
+   * producing URLs under `<basePath>private/...` suitable for Cloudflare Access rules).
+   */
+  privatePrefix: string;
   defaultTheme: string;
   themes: ThemeOption[];
   /** Default runtime appearance & layout template preferences */
@@ -162,6 +168,8 @@ export interface PageFrontmatter {
   bannerCaption?: string;
   /** Hide page from sidebar navigation */
   hidden?: boolean;
+  /** Route page under `<basePath><privatePrefix>/...` and exclude it from public navigation/indexes */
+  visibility?: PageVisibility;
   /** Encrypt this page in repository source and built HTML output */
   encrypted?: boolean;
   /** Page-local KaTeX macros merged over global + section macros */
@@ -182,6 +190,7 @@ export interface SectionMeta {
   title: string;
   order: number;
   collapsed?: boolean;
+  visibility?: PageVisibility;
   encrypted?: boolean;
   description?: string;
   macros?: Record<string, string>;
@@ -198,6 +207,7 @@ export interface ChildPageSummary {
   description?: string;
   badge?: string;
   childCount?: number;
+  visibility?: PageVisibility;
   encrypted?: boolean;
 }
 
@@ -251,6 +261,7 @@ export interface NavItem {
   order: number;
   badge?: string;
   collapsed?: boolean;
+  visibility?: PageVisibility;
   encrypted?: boolean;
   children?: NavItem[];
 }
@@ -283,6 +294,7 @@ export interface PageRecord {
   wordCount: number;
   hasInlineNotes: boolean;
   hasRuby: boolean;
+  visibility: PageVisibility;
   encrypted: boolean;
   wasSealed: boolean;
 }

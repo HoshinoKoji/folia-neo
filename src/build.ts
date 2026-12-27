@@ -25,6 +25,7 @@ import type {
   NavItem,
   PageFrontmatter,
   PageRecord,
+  PageVisibility,
   SearchIndexItem,
   SectionMeta,
   SiteConfig,
@@ -87,36 +88,61 @@ function parseFrontmatter(raw: string, fallbackTitle: string): {
   };
 }
 
-function computeSlugAndUrl(relPath: string, basePath: string): {
+function computeSlugAndUrl(
+  relPath: string,
+  basePath: string,
+  visibility: PageVisibility = "public",
+  privatePrefix = "",
+): {
   slug: string;
   url: string;
   outRelPath: string;
   sectionKey: string;
 } {
   const noExt = relPath.replace(/\.md$/i, "").replace(/\\/g, "/");
+  let slug: string;
+  let sectionKey: string;
+
   if (noExt === "index") {
+    slug = "index";
+    sectionKey = "_root";
+  } else {
+    const parts = noExt.split("/");
+    sectionKey = parts.length > 1 ? parts[0] : "_root";
+    slug = parts[parts.length - 1] === "index" ? parts.slice(0, -1).join("/") : noExt;
+  }
+
+  const cleanPrefix = privatePrefix.trim().replace(/^\/+|\/+$/g, "");
+  if (visibility === "private" && cleanPrefix) {
+    if (slug === "index" || slug === cleanPrefix) {
+      return {
+        slug,
+        url: `${basePath}${cleanPrefix}/`,
+        outRelPath: `${cleanPrefix}/index.html`,
+        sectionKey,
+      };
+    }
+    const prefixed = slug.startsWith(`${cleanPrefix}/`) ? slug : `${cleanPrefix}/${slug}`;
     return {
-      slug: "index",
-      url: basePath,
-      outRelPath: "index.html",
-      sectionKey: "_root",
+      slug,
+      url: `${basePath}${prefixed}/`,
+      outRelPath: `${prefixed}/index.html`,
+      sectionKey,
     };
   }
-  const parts = noExt.split("/");
-  const sectionKey = parts.length > 1 ? parts[0] : "_root";
-  if (parts[parts.length - 1] === "index") {
-    const dirSlug = parts.slice(0, -1).join("/");
+
+  if (slug === "index") {
     return {
-      slug: dirSlug,
-      url: `${basePath}${dirSlug}/`,
-      outRelPath: `${dirSlug}/index.html`,
+      slug,
+      url: basePath,
+      outRelPath: "index.html",
       sectionKey,
     };
   }
   return {
-    slug: noExt,
-    url: `${basePath}${noExt}/`,
-    outRelPath: `${noExt}/index.html`,
+    slug,
+    url: `${basePath}${slug}/`,
+    outRelPath: `${slug}/index.html`,
     sectionKey,
   };
 }
@@ -161,12 +187,22 @@ function countWords(text: string): number {
   return cjk + words;
 }
 
+function parseVisibility(raw: unknown): PageVisibility | undefined {
+  if (raw === "private" || raw === "public") return raw;
+  return undefined;
+}
+
 function loadSectionMeta(contentRoot: string): Map<string, SectionMeta> {
   const map = new Map<string, SectionMeta>();
   map.set("_root", { title: "导览", order: 0 });
   if (!existsSync(contentRoot)) return map;
 
-  const walkDirs = (dir: string, prefix: string, parentEncrypted: boolean) => {
+  const walkDirs = (
+    dir: string,
+    prefix: string,
+    parentEncrypted: boolean,
+    parentVisibility: PageVisibility,
+  ) => {
     for (const entry of readdirSync(dir)) {
       if (entry.startsWith(".") || entry.startsWith("_")) continue;
       const full = join(dir, entry);
@@ -174,26 +210,32 @@ function loadSectionMeta(contentRoot: string): Map<string, SectionMeta> {
       const relKey = prefix ? `${prefix}/${entry}` : entry;
       const metaPath = join(full, "_section.yaml");
       let encrypted = parentEncrypted;
+      let visibility: PageVisibility = parentVisibility;
       if (existsSync(metaPath)) {
         const parsed = (yaml.load(readFileSync(metaPath, "utf8")) as Partial<SectionMeta>) ?? {};
         if (typeof parsed.encrypted === "boolean") {
           encrypted = parsed.encrypted;
         }
+        const parsedVis = parseVisibility(parsed.visibility);
+        if (parsedVis) {
+          visibility = parsedVis;
+        }
         map.set(relKey, {
           title: parsed.title ?? entry,
           order: parsed.order ?? 50,
           collapsed: parsed.collapsed,
+          visibility,
           encrypted,
           description: parsed.description,
         });
       } else {
-        map.set(relKey, { title: entry, order: 50, encrypted });
+        map.set(relKey, { title: entry, order: 50, visibility, encrypted });
       }
-      walkDirs(full, relKey, encrypted);
+      walkDirs(full, relKey, encrypted, visibility);
     }
   };
 
-  walkDirs(contentRoot, "", false);
+  walkDirs(contentRoot, "", false, "public");
   return map;
 }
 
@@ -203,6 +245,17 @@ function isFolderEncrypted(relPath: string, sectionMeta: Map<string, SectionMeta
   if (parts.length <= 1) return false;
   const folderKey = parts.slice(0, -1).join("/");
   return sectionMeta.get(folderKey)?.encrypted === true;
+}
+
+function resolveFolderVisibility(
+  relPath: string,
+  sectionMeta: Map<string, SectionMeta>,
+): PageVisibility {
+  const normalized = relPath.replace(/\\/g, "/");
+  const parts = normalized.split("/");
+  if (parts.length <= 1) return "public";
+  const folderKey = parts.slice(0, -1).join("/");
+  return sectionMeta.get(folderKey)?.visibility ?? "public";
 }
 
 function sortNavItems(items: NavItem[]): void {
@@ -300,6 +353,9 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
 
   const pages: PageRecord[] = [];
   const anchorIndex = new Map<string, AnchorTarget>();
+  const publicAnchorIndex = new Map<string, AnchorTarget>();
+  const outRelPathBySlug = new Map<string, string>();
+  const seenOutRelPaths = new Map<string, string>();
   const warnings: string[] = [];
   const vaultPassphrase = resolvePassphrase(siteRoot, opts.passphrase);
   const requireSealed =
@@ -344,7 +400,25 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
       }
     }
 
-    const { slug, url, sectionKey } = computeSlugAndUrl(relPath, site.basePath);
+    const visibility: PageVisibility =
+      parseVisibility(frontmatter.visibility) ?? resolveFolderVisibility(relPath, sectionMeta);
+
+    const { slug, url, outRelPath, sectionKey } = computeSlugAndUrl(
+      relPath,
+      site.basePath,
+      visibility,
+      site.privatePrefix,
+    );
+
+    const existingOwner = seenOutRelPaths.get(outRelPath);
+    if (existingOwner) {
+      throw new Error(
+        `Duplicate output path "${outRelPath}" produced by both "${existingOwner}" and "${relPath}".`,
+      );
+    }
+    seenOutRelPaths.set(outRelPath, relPath);
+    outRelPathBySlug.set(slug, outRelPath);
+
     const macros = resolveMacrosForFile(contentRoot, filePath, globalMacros, frontmatter.macros);
     const plainText = stripToPlainText(body);
 
@@ -366,7 +440,7 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
     const pageExcerpt =
       pageExcerptRaw.length > 180 ? `${pageExcerptRaw.slice(0, 180).trim()}…` : pageExcerptRaw;
 
-    anchorIndex.set(slug, {
+    const pageAnchor: AnchorTarget = {
       id: slug,
       pageSlug: slug,
       pageUrl: url,
@@ -374,9 +448,16 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
       label: frontmatter.title,
       kind: encrypted ? "encrypted" : "page",
       excerpt: encrypted ? LOCKED_EXCERPT : pageExcerpt,
-    });
+    };
+    anchorIndex.set(slug, pageAnchor);
+    if (visibility === "public") {
+      publicAnchorIndex.set(slug, pageAnchor);
+    }
     for (const anchor of pass1.anchors) {
       anchorIndex.set(anchor.id, anchor);
+      if (visibility === "public") {
+        publicAnchorIndex.set(anchor.id, anchor);
+      }
     }
 
     pages.push({
@@ -399,6 +480,7 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
       wordCount: countWords(plainText),
       hasInlineNotes: pass1.hasInlineNotes,
       hasRuby: pass1.hasRuby,
+      visibility,
       encrypted,
       wasSealed,
     });
@@ -408,13 +490,14 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
   const pageBySlug = new Map(pages.map((p) => [p.slug, p]));
 
   for (const page of pages) {
+    const scopedAnchors = page.visibility === "public" ? publicAnchorIndex : anchorIndex;
     const res = renderMarkdown(page.rawBody, {
       filePath: page.relPath,
       pageSlug: page.slug,
       pageUrl: page.url,
       pageTitle: page.frontmatter.title,
       macros: page.macros,
-      anchorIndex,
+      anchorIndex: scopedAnchors,
       cacheDir,
       publicDir: publicRoot,
       customCallouts: site.callouts,
@@ -428,7 +511,23 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
     page.anchors = res.anchors;
     page.hasInlineNotes = res.hasInlineNotes;
     page.hasRuby = res.hasRuby;
-    warnings.push(...res.warnings);
+
+    // Upgrade unresolved warnings into explicit [visibility] warnings when a public page links to a private target
+    for (const w of res.warnings) {
+      if (page.visibility === "public" && w.startsWith("[wikilink] ")) {
+        const m = /unresolved target "\[\[([^|\]]+)(?:\|[^\]]+)?\]\]"/.exec(w);
+        const rawTarget = m?.[1]?.trim().replace(/^#/, "");
+        const privateTarget = rawTarget ? anchorIndex.get(rawTarget) : undefined;
+        const targetPage = privateTarget ? pageBySlug.get(privateTarget.pageSlug) : undefined;
+        if (targetPage && targetPage.visibility === "private") {
+          warnings.push(
+            `[visibility] ${page.relPath}: public page cannot link to private target "[[${rawTarget}]]"`,
+          );
+          continue;
+        }
+      }
+      warnings.push(w);
+    }
 
     // Refresh anchorIndex with Pass 2 anchors that carry KaTeX-rendered preview HTML
     const pageAnchor = anchorIndex.get(page.slug);
@@ -443,14 +542,19 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
     }
     for (const anchor of res.anchors) {
       anchorIndex.set(anchor.id, anchor);
+      if (page.visibility === "public") {
+        publicAnchorIndex.set(anchor.id, anchor);
+      }
     }
 
     for (const link of res.outboundLinks) {
-      const target = anchorIndex.get(link.targetId);
+      const target = scopedAnchors.get(link.targetId);
       if (!target) continue;
       const targetPage = pageBySlug.get(target.pageSlug);
       if (!targetPage || targetPage.slug === page.slug) continue;
-      // Never leak references from an encrypted page onto a public page's backlinks panel
+      // Never leak references from a private page onto a public page's backlinks panel
+      if (page.visibility === "private" && targetPage.visibility === "public") continue;
+      // Never leak references from an encrypted page onto a non-encrypted page's backlinks panel
       if (page.encrypted && !targetPage.encrypted) continue;
 
       const dedupeKey = `${page.slug}#${link.fromAnchor ?? ""}`;
@@ -469,236 +573,386 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
     }
   }
 
-  // Build ordered hierarchical navigation groups (supports nested subfolders & frontmatter `parent`)
-  const navGroupMap = new Map<string, NavGroup>();
-  const folderNodesByGroup = new Map<string, Map<string, NavItem>>();
-  const navItemBySlug = new Map<string, { item: NavItem; parentList: NavItem[] }>();
+  interface NavigationScope {
+    navGroups: NavGroup[];
+    orderedDocs: PageRecord[];
+    pageSectionTrail: Map<string, string>;
+    breadcrumbsBySlug: Map<string, BreadcrumbItem[]>;
+    childPagesBySlug: Map<string, ChildPageSummary[]>;
+    homeCardsHtml: string;
+  }
 
-  const ensureGroup = (sectionKey: string): NavGroup => {
-    let group = navGroupMap.get(sectionKey);
-    if (!group) {
-      const meta = sectionMeta.get(sectionKey) ?? { title: sectionKey, order: 50 };
-      group = {
-        key: sectionKey,
-        title: meta.title,
-        order: meta.order,
-        collapsed: meta.collapsed,
-        items: [],
-      };
-      navGroupMap.set(sectionKey, group);
-      folderNodesByGroup.set(sectionKey, new Map());
-    }
-    return group;
-  };
+  const buildNavigationScope = (
+    scopedPages: PageRecord[],
+    extraRootItem?: NavItem,
+  ): NavigationScope => {
+    const navGroupMap = new Map<string, NavGroup>();
+    const folderNodesByGroup = new Map<string, Map<string, NavItem>>();
+    const navItemBySlug = new Map<string, { item: NavItem; parentList: NavItem[] }>();
 
-  const ensureFolderNode = (sectionKey: string, folderSegments: string[]): NavItem => {
-    const group = ensureGroup(sectionKey);
-    const folderMap = folderNodesByGroup.get(sectionKey)!;
-    let currentList = group.items;
-    let currentKey = sectionKey;
-    let currentNode: NavItem | undefined;
-
-    for (const seg of folderSegments) {
-      currentKey = `${currentKey}/${seg}`;
-      let node = folderMap.get(currentKey);
-      if (!node) {
-        const meta = sectionMeta.get(currentKey);
-        node = {
-          key: currentKey,
-          title: meta?.title ?? seg,
-          order: meta?.order ?? 50,
-          collapsed: meta?.collapsed,
-          children: [],
+    const ensureGroup = (sectionKey: string): NavGroup => {
+      let group = navGroupMap.get(sectionKey);
+      if (!group) {
+        const meta = sectionMeta.get(sectionKey) ?? { title: sectionKey, order: 50 };
+        group = {
+          key: sectionKey,
+          title: meta.title,
+          order: meta.order,
+          collapsed: meta.collapsed,
+          items: [],
         };
-        folderMap.set(currentKey, node);
-        currentList.push(node);
+        navGroupMap.set(sectionKey, group);
+        folderNodesByGroup.set(sectionKey, new Map());
       }
-      if (!node.children) node.children = [];
-      currentList = node.children;
-      currentNode = node;
-    }
-    return currentNode!;
-  };
+      return group;
+    };
 
-  for (const page of pages) {
-    if (page.frontmatter.hidden) continue;
-    const group = ensureGroup(page.sectionKey);
-    const badge = page.frontmatter.layout === "timeline" ? "日志" : undefined;
+    const ensureFolderNode = (sectionKey: string, folderSegments: string[]): NavItem => {
+      const group = ensureGroup(sectionKey);
+      const folderMap = folderNodesByGroup.get(sectionKey)!;
+      let currentList = group.items;
+      let currentKey = sectionKey;
+      let currentNode: NavItem | undefined;
 
-    if (page.sectionKey === "_root") {
-      const item: NavItem = {
-        key: page.slug,
-        title: page.frontmatter.title,
-        slug: page.slug,
-        url: page.url,
-        order: page.frontmatter.order ?? 100,
-        badge,
-        collapsed: page.frontmatter.collapsed,
-        encrypted: page.encrypted || undefined,
-      };
-      group.items.push(item);
-      navItemBySlug.set(page.slug, { item, parentList: group.items });
-      continue;
-    }
+      for (const seg of folderSegments) {
+        currentKey = `${currentKey}/${seg}`;
+        let node = folderMap.get(currentKey);
+        if (!node) {
+          const meta = sectionMeta.get(currentKey);
+          node = {
+            key: currentKey,
+            title: meta?.title ?? seg,
+            order: meta?.order ?? 50,
+            collapsed: meta?.collapsed,
+            children: [],
+          };
+          folderMap.set(currentKey, node);
+          currentList.push(node);
+        }
+        if (!node.children) node.children = [];
+        currentList = node.children;
+        currentNode = node;
+      }
+      return currentNode!;
+    };
 
-    const noExt = page.relPath.replace(/\.md$/i, "").replace(/\\/g, "/");
-    const parts = noExt.split("/");
-
-    // Top-level section index (e.g. latin/index.md) stays a direct item in the section group
-    if (parts.length === 2 && parts[1] === "index") {
-      const item: NavItem = {
-        key: page.slug,
-        title: page.frontmatter.title,
-        slug: page.slug,
-        url: page.url,
-        order: page.frontmatter.order ?? 100,
-        badge,
-        collapsed: page.frontmatter.collapsed,
-        encrypted: page.encrypted || undefined,
-      };
-      group.items.push(item);
-      navItemBySlug.set(page.slug, { item, parentList: group.items });
-      continue;
+    if (extraRootItem) {
+      const rootGroup = ensureGroup("_root");
+      rootGroup.items.push(extraRootItem);
     }
 
-    const subParts = parts.slice(1);
-    const isSubdirIndex = subParts.length >= 2 && subParts[subParts.length - 1] === "index";
+    for (const page of scopedPages) {
+      if (page.frontmatter.hidden) continue;
+      const group = ensureGroup(page.sectionKey);
+      const badge = page.frontmatter.layout === "timeline" ? "日志" : undefined;
+      const itemVisibility = page.visibility === "private" ? "private" : undefined;
 
-    if (isSubdirIndex) {
-      const folderSegs = subParts.slice(0, -1);
-      const node = ensureFolderNode(page.sectionKey, folderSegs);
-      const folderMeta = sectionMeta.get(node.key);
-      node.title = page.frontmatter.title;
-      node.slug = page.slug;
-      node.url = page.url;
-      node.order = page.frontmatter.order ?? folderMeta?.order ?? 100;
-      node.badge = badge;
-      node.collapsed = page.frontmatter.collapsed ?? folderMeta?.collapsed;
-      node.encrypted = page.encrypted || undefined;
-      const parentList =
-        folderSegs.length === 1
-          ? group.items
-          : folderNodesByGroup
-              .get(page.sectionKey)!
-              .get(`${page.sectionKey}/${folderSegs.slice(0, -1).join("/")}`)!.children!;
-      navItemBySlug.set(page.slug, { item: node, parentList });
-    } else {
-      const folderSegs = subParts.slice(0, -1);
-      const targetList =
-        folderSegs.length > 0 ? ensureFolderNode(page.sectionKey, folderSegs).children! : group.items;
-      const item: NavItem = {
-        key: page.slug,
-        title: page.frontmatter.title,
-        slug: page.slug,
-        url: page.url,
-        order: page.frontmatter.order ?? 100,
-        badge,
-        collapsed: page.frontmatter.collapsed,
-        encrypted: page.encrypted || undefined,
-      };
-      targetList.push(item);
-      navItemBySlug.set(page.slug, { item, parentList: targetList });
+      if (page.sectionKey === "_root") {
+        const item: NavItem = {
+          key: page.slug,
+          title: page.frontmatter.title,
+          slug: page.slug,
+          url: page.url,
+          order: page.frontmatter.order ?? 100,
+          badge,
+          collapsed: page.frontmatter.collapsed,
+          visibility: itemVisibility,
+          encrypted: page.encrypted || undefined,
+        };
+        group.items.push(item);
+        navItemBySlug.set(page.slug, { item, parentList: group.items });
+        continue;
+      }
+
+      const noExt = page.relPath.replace(/\.md$/i, "").replace(/\\/g, "/");
+      const parts = noExt.split("/");
+
+      // Top-level section index (e.g. latin/index.md) stays a direct item in the section group
+      if (parts.length === 2 && parts[1] === "index") {
+        const item: NavItem = {
+          key: page.slug,
+          title: page.frontmatter.title,
+          slug: page.slug,
+          url: page.url,
+          order: page.frontmatter.order ?? 100,
+          badge,
+          collapsed: page.frontmatter.collapsed,
+          visibility: itemVisibility,
+          encrypted: page.encrypted || undefined,
+        };
+        group.items.push(item);
+        navItemBySlug.set(page.slug, { item, parentList: group.items });
+        continue;
+      }
+
+      const subParts = parts.slice(1);
+      const isSubdirIndex = subParts.length >= 2 && subParts[subParts.length - 1] === "index";
+
+      if (isSubdirIndex) {
+        const folderSegs = subParts.slice(0, -1);
+        const node = ensureFolderNode(page.sectionKey, folderSegs);
+        const folderMeta = sectionMeta.get(node.key);
+        node.title = page.frontmatter.title;
+        node.slug = page.slug;
+        node.url = page.url;
+        node.order = page.frontmatter.order ?? folderMeta?.order ?? 100;
+        node.badge = badge;
+        node.collapsed = page.frontmatter.collapsed ?? folderMeta?.collapsed;
+        node.visibility = itemVisibility;
+        node.encrypted = page.encrypted || undefined;
+        const parentList =
+          folderSegs.length === 1
+            ? group.items
+            : folderNodesByGroup
+                .get(page.sectionKey)!
+                .get(`${page.sectionKey}/${folderSegs.slice(0, -1).join("/")}`)!.children!;
+        navItemBySlug.set(page.slug, { item: node, parentList });
+      } else {
+        const folderSegs = subParts.slice(0, -1);
+        const targetList =
+          folderSegs.length > 0 ? ensureFolderNode(page.sectionKey, folderSegs).children! : group.items;
+        const item: NavItem = {
+          key: page.slug,
+          title: page.frontmatter.title,
+          slug: page.slug,
+          url: page.url,
+          order: page.frontmatter.order ?? 100,
+          badge,
+          collapsed: page.frontmatter.collapsed,
+          visibility: itemVisibility,
+          encrypted: page.encrypted || undefined,
+        };
+        targetList.push(item);
+        navItemBySlug.set(page.slug, { item, parentList: targetList });
+      }
     }
-  }
 
-  // Optional frontmatter `parent` re-parenting
-  for (const page of pages) {
-    if (page.frontmatter.hidden || !page.frontmatter.parent) continue;
-    const rawParent = page.frontmatter.parent.trim().replace(/^\/+|\/+$/g, "");
-    if (!rawParent) continue;
-    const entry = navItemBySlug.get(page.slug);
-    if (!entry) continue;
-    const targetEntry =
-      navItemBySlug.get(rawParent) ??
-      (page.sectionKey !== "_root"
-        ? navItemBySlug.get(`${page.sectionKey}/${rawParent}`)
-        : undefined);
-    if (!targetEntry) continue;
-    if (targetEntry.item === entry.item || isDescendantOf(targetEntry.item, entry.item)) continue;
+    // Optional frontmatter `parent` re-parenting
+    for (const page of scopedPages) {
+      if (page.frontmatter.hidden || !page.frontmatter.parent) continue;
+      const rawParent = page.frontmatter.parent.trim().replace(/^\/+|\/+$/g, "");
+      if (!rawParent) continue;
+      const entry = navItemBySlug.get(page.slug);
+      if (!entry) continue;
+      const targetEntry =
+        navItemBySlug.get(rawParent) ??
+        (page.sectionKey !== "_root"
+          ? navItemBySlug.get(`${page.sectionKey}/${rawParent}`)
+          : undefined);
+      if (!targetEntry) continue;
+      if (targetEntry.item === entry.item || isDescendantOf(targetEntry.item, entry.item)) continue;
 
-    const idx = entry.parentList.indexOf(entry.item);
-    if (idx !== -1) entry.parentList.splice(idx, 1);
-    if (!targetEntry.item.children) targetEntry.item.children = [];
-    targetEntry.item.children.push(entry.item);
-    entry.parentList = targetEntry.item.children;
-  }
+      const idx = entry.parentList.indexOf(entry.item);
+      if (idx !== -1) entry.parentList.splice(idx, 1);
+      if (!targetEntry.item.children) targetEntry.item.children = [];
+      targetEntry.item.children.push(entry.item);
+      entry.parentList = targetEntry.item.children;
+    }
 
-  const navGroups = Array.from(navGroupMap.values()).sort((a, b) => a.order - b.order);
-  for (const g of navGroups) {
-    sortNavItems(g.items);
-  }
+    const navGroups = Array.from(navGroupMap.values()).sort((a, b) => a.order - b.order);
+    for (const g of navGroups) {
+      sortNavItems(g.items);
+    }
 
-  // Depth-first traversal to compute orderedDocs, breadcrumbs, childPages, and search section paths
-  const orderedDocs: PageRecord[] = [];
-  const pageSectionTrail = new Map<string, string>();
+    const orderedDocs: PageRecord[] = [];
+    const pageSectionTrail = new Map<string, string>();
+    const breadcrumbsBySlug = new Map<string, BreadcrumbItem[]>();
+    const childPagesBySlug = new Map<string, ChildPageSummary[]>();
 
-  const populateNavMetadata = (
-    items: NavItem[],
-    trail: BreadcrumbItem[],
-    depth: number,
-  ) => {
-    for (const item of items) {
-      if (item.slug) {
-        const page = pageBySlug.get(item.slug);
-        if (page) {
-          if (page.frontmatter.layout !== "home") {
-            orderedDocs.push(page);
-          }
-          if (depth >= 1 && trail.length > 0) {
-            page.breadcrumbs = [...trail];
-          }
-          if (trail.length > 0) {
-            pageSectionTrail.set(page.slug, trail.map((b) => b.title).join(" / "));
-          }
-          if (item.children && item.children.length > 0 && page.frontmatter.showChildren !== false) {
-            const summaries: ChildPageSummary[] = [];
-            for (const child of item.children) {
-              if (child.slug && child.url) {
-                const childPage = pageBySlug.get(child.slug);
-                if (childPage) {
+    const populateNavMetadata = (
+      items: NavItem[],
+      trail: BreadcrumbItem[],
+      depth: number,
+    ) => {
+      for (const item of items) {
+        if (item.slug) {
+          const page = pageBySlug.get(item.slug);
+          if (page) {
+            if (page.frontmatter.layout !== "home") {
+              orderedDocs.push(page);
+            }
+            if (depth >= 1 && trail.length > 0) {
+              breadcrumbsBySlug.set(page.slug, [...trail]);
+            }
+            if (trail.length > 0) {
+              pageSectionTrail.set(page.slug, trail.map((b) => b.title).join(" / "));
+            }
+            if (item.children && item.children.length > 0 && page.frontmatter.showChildren !== false) {
+              const summaries: ChildPageSummary[] = [];
+              for (const child of item.children) {
+                if (child.slug && child.url) {
+                  const childPage = pageBySlug.get(child.slug);
+                  if (childPage) {
+                    const subCount = countDescendantPages(child);
+                    summaries.push({
+                      title: childPage.frontmatter.title,
+                      url: childPage.url,
+                      description: childPage.encrypted ? LOCKED_EXCERPT : buildPageExcerpt(childPage),
+                      badge: child.badge,
+                      childCount: subCount > 0 ? subCount : undefined,
+                      visibility: childPage.visibility === "private" ? "private" : undefined,
+                      encrypted: childPage.encrypted || undefined,
+                    });
+                  }
+                } else {
+                  const firstDesc = findFirstDescendantPage(child);
                   const subCount = countDescendantPages(child);
-                  summaries.push({
-                    title: childPage.frontmatter.title,
-                    url: childPage.url,
-                    description: childPage.encrypted ? LOCKED_EXCERPT : buildPageExcerpt(childPage),
-                    badge: child.badge,
-                    childCount: subCount > 0 ? subCount : undefined,
-                    encrypted: childPage.encrypted || undefined,
-                  });
-                }
-              } else {
-                const firstDesc = findFirstDescendantPage(child);
-                const subCount = countDescendantPages(child);
-                if (firstDesc?.url) {
-                  const folderMeta = sectionMeta.get(child.key);
-                  summaries.push({
-                    title: child.title,
-                    url: firstDesc.url,
-                    description: folderMeta?.description,
-                    childCount: subCount > 0 ? subCount : undefined,
-                  });
+                  if (firstDesc?.url) {
+                    const folderMeta = sectionMeta.get(child.key);
+                    summaries.push({
+                      title: child.title,
+                      url: firstDesc.url,
+                      description: folderMeta?.description,
+                      childCount: subCount > 0 ? subCount : undefined,
+                    });
+                  }
                 }
               }
+              childPagesBySlug.set(page.slug, summaries);
             }
-            page.childPages = summaries;
+          }
+        }
+
+        if (item.children && item.children.length > 0) {
+          populateNavMetadata(
+            item.children,
+            [...trail, { title: item.title, url: item.url }],
+            depth + 1,
+          );
+        }
+      }
+    };
+
+    for (const g of navGroups) {
+      const initialTrail: BreadcrumbItem[] = g.key === "_root" ? [] : [{ title: g.title }];
+      populateNavMetadata(g.items, initialTrail, 0);
+    }
+
+    const homeCardItems: {
+      kicker: string;
+      title: string;
+      url: string;
+      desc: string;
+      count?: number;
+      visibility?: PageVisibility;
+      encrypted?: boolean;
+    }[] = [];
+    for (const group of navGroups) {
+      const secTitle = group.title;
+      for (const item of group.items) {
+        if (item.slug) {
+          const doc = pageBySlug.get(item.slug);
+          if (!doc || doc.frontmatter.layout === "home") continue;
+          const subCount = countDescendantPages(item);
+          homeCardItems.push({
+            kicker: secTitle,
+            title: doc.frontmatter.title,
+            url: doc.url,
+            desc: doc.encrypted ? LOCKED_EXCERPT : buildPageExcerpt(doc),
+            count: subCount > 0 ? subCount : undefined,
+            visibility: doc.visibility === "private" ? "private" : undefined,
+            encrypted: doc.encrypted || undefined,
+          });
+        } else if (item.children && item.children.length > 0) {
+          if (item.collapsed) {
+            const firstDesc = findFirstDescendantPage(item);
+            const subCount = countDescendantPages(item);
+            if (firstDesc?.url) {
+              homeCardItems.push({
+                kicker: secTitle,
+                title: item.title,
+                url: firstDesc.url,
+                desc: sectionMeta.get(item.key)?.description ?? `收纳 ${subCount} 篇子页面`,
+                count: subCount > 0 ? subCount : undefined,
+              });
+            }
+          } else {
+            for (const child of item.children) {
+              if (!child.slug) continue;
+              const doc = pageBySlug.get(child.slug);
+              if (!doc || doc.frontmatter.layout === "home") continue;
+              const subCount = countDescendantPages(child);
+              homeCardItems.push({
+                kicker: `${secTitle} · ${item.title}`,
+                title: doc.frontmatter.title,
+                url: doc.url,
+                desc: doc.encrypted ? LOCKED_EXCERPT : buildPageExcerpt(doc),
+                count: subCount > 0 ? subCount : undefined,
+                visibility: doc.visibility === "private" ? "private" : undefined,
+                encrypted: doc.encrypted || undefined,
+              });
+            }
           }
         }
       }
-
-      if (item.children && item.children.length > 0) {
-        populateNavMetadata(
-          item.children,
-          [...trail, { title: item.title, url: item.url }],
-          depth + 1,
-        );
-      }
     }
+
+    const homeCardsHtml = `<section class="home-grid" aria-label="笔记目录">
+    ${homeCardItems
+      .map((card) => {
+        const countBadge = card.count
+          ? `<span class="home-card-count">${card.count} 篇</span>`
+          : "";
+        const privateBadge =
+          card.visibility === "private"
+            ? `<span class="home-card-private" title="私密路径" aria-label="私密路径">私密</span>`
+            : "";
+        const lockBadge = card.encrypted
+          ? `<span class="home-card-lock" title="已加密" aria-label="已加密">🔒</span>`
+          : "";
+        const metaBadges = [privateBadge, lockBadge, countBadge].filter(Boolean).join("");
+        const classes = [
+          "home-card",
+          card.visibility === "private" ? "is-private" : "",
+          card.encrypted ? "is-encrypted" : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+        return `<a class="${classes}" href="${escapeHtml(card.url)}">
+          <span class="home-card-meta"><span class="home-card-kicker">${escapeHtml(card.kicker)}</span>${metaBadges ? `<span class="home-card-badges">${metaBadges}</span>` : ""}</span>
+          <span class="home-card-title">${escapeHtml(card.title)}</span>
+          <p class="home-card-desc">${escapeHtml(card.desc)}</p>
+        </a>`;
+      })
+      .join("\n")}
+  </section>`;
+
+    return {
+      navGroups,
+      orderedDocs,
+      pageSectionTrail,
+      breadcrumbsBySlug,
+      childPagesBySlug,
+      homeCardsHtml,
+    };
   };
 
-  for (const g of navGroups) {
-    const initialTrail: BreadcrumbItem[] = g.key === "_root" ? [] : [{ title: g.title }];
-    populateNavMetadata(g.items, initialTrail, 0);
-  }
+  const publicPages = pages.filter((p) => p.visibility === "public");
+  const hasAnyPrivate = pages.some((p) => p.visibility === "private");
+  const privatePrefix = site.privatePrefix;
+  const privateIndexBase =
+    hasAnyPrivate && privatePrefix ? `${site.basePath}${privatePrefix}/` : site.basePath;
+  const privateHomeOutRel =
+    hasAnyPrivate && privatePrefix ? `${privatePrefix}/index.html` : null;
+  const hasCustomPrivateHome = privateHomeOutRel ? seenOutRelPaths.has(privateHomeOutRel) : false;
+  const shouldSynthesizePrivateHome = Boolean(privateHomeOutRel && !hasCustomPrivateHome);
+
+  const publicScope = buildNavigationScope(publicPages);
+  const fullScope = hasAnyPrivate
+    ? buildNavigationScope(
+        pages,
+        shouldSynthesizePrivateHome
+          ? {
+              key: "__private_home__",
+              title: "私密总览",
+              slug: "__private_home__",
+              url: privateIndexBase,
+              order: -1,
+              visibility: "private",
+            }
+          : undefined,
+      )
+    : publicScope;
 
   if (opts.checkOnly) {
     return {
@@ -745,13 +999,13 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
     site.title,
     site.subtitle,
     site.description,
-    ...navGroups.map((g) => g.title),
+    ...fullScope.navGroups.map((g) => g.title),
     ...Array.from(sectionMeta.values()).map((m) => `${m.title} ${m.description ?? ""}`),
     ...pages.map(
       (p) =>
         `${p.frontmatter.title} ${p.frontmatter.subtitle ?? ""} ${(p.frontmatter.tags ?? []).join(" ")} ${p.plainText}`,
     ),
-    "标点风格全角半角注音",
+    "标点风格全角半角注音私密总览完整目录视图受保护子路径公开与",
     "已加密笔记输入口令解锁阅读重新锁定口令错误正在解密记住本次会话显示隐藏密钥",
     // Keep CJK halt punctuation and Source Han Serif ASCII punctuation in the subset.
     "（）［］｛｝、【】《》「」『』“”‘’〈〉〔〕〖〗〘〙〚〛〝〞〟·・——……!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~",
@@ -763,90 +1017,24 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
     ? false
     : buildSubsetFonts(ENGINE_ROOT, site, outDir, cacheDir, corpus, jpCorpus);
 
-  // Build automatic home directory cards for layout: home (shows top-level docs & folder indices cleanly)
-  const homeCardItems: {
-    kicker: string;
-    title: string;
-    url: string;
-    desc: string;
-    count?: number;
-    encrypted?: boolean;
-  }[] = [];
-  for (const group of navGroups) {
-    const secTitle = group.title;
-    for (const item of group.items) {
-      if (item.slug) {
-        const doc = pageBySlug.get(item.slug);
-        if (!doc || doc.frontmatter.layout === "home") continue;
-        const subCount = countDescendantPages(item);
-        homeCardItems.push({
-          kicker: secTitle,
-          title: doc.frontmatter.title,
-          url: doc.url,
-          desc: doc.encrypted ? LOCKED_EXCERPT : buildPageExcerpt(doc),
-          count: subCount > 0 ? subCount : undefined,
-          encrypted: doc.encrypted || undefined,
-        });
-      } else if (item.children && item.children.length > 0) {
-        if (item.collapsed) {
-          const firstDesc = findFirstDescendantPage(item);
-          const subCount = countDescendantPages(item);
-          if (firstDesc?.url) {
-            homeCardItems.push({
-              kicker: secTitle,
-              title: item.title,
-              url: firstDesc.url,
-              desc: sectionMeta.get(item.key)?.description ?? `收纳 ${subCount} 篇子页面`,
-              count: subCount > 0 ? subCount : undefined,
-            });
-          }
-        } else {
-          for (const child of item.children) {
-            if (!child.slug) continue;
-            const doc = pageBySlug.get(child.slug);
-            if (!doc || doc.frontmatter.layout === "home") continue;
-            const subCount = countDescendantPages(child);
-            homeCardItems.push({
-              kicker: `${secTitle} · ${item.title}`,
-              title: doc.frontmatter.title,
-              url: doc.url,
-              desc: doc.encrypted ? LOCKED_EXCERPT : buildPageExcerpt(doc),
-              count: subCount > 0 ? subCount : undefined,
-              encrypted: doc.encrypted || undefined,
-            });
-          }
-        }
-      }
-    }
-  }
-
-  const homeCardsHtml = `<section class="home-grid" aria-label="笔记目录">
-    ${homeCardItems
-      .map((card) => {
-        const countBadge = card.count
-          ? `<span class="home-card-count">${card.count} 篇</span>`
-          : card.encrypted
-            ? `<span class="home-card-lock" title="已加密" aria-label="已加密">🔒</span>`
-            : "";
-        return `<a class="home-card${card.encrypted ? " is-encrypted" : ""}" href="${escapeHtml(card.url)}">
-          <span class="home-card-meta"><span class="home-card-kicker">${escapeHtml(card.kicker)}</span>${countBadge}</span>
-          <span class="home-card-title">${escapeHtml(card.title)}</span>
-          <p class="home-card-desc">${escapeHtml(card.desc)}</p>
-        </a>`;
-      })
-      .join("\n")}
-  </section>`;
-
-  // Write every page HTML
+  // Write every page HTML using its visibility-appropriate navigation scope
   for (const page of pages) {
-    const { outRelPath } = computeSlugAndUrl(page.relPath, site.basePath);
+    const outRelPath = outRelPathBySlug.get(page.slug)!;
     const outFile = join(outDir, outRelPath);
     mkdirSync(dirname(outFile), { recursive: true });
 
-    const docIdx = orderedDocs.findIndex((p) => p.slug === page.slug);
-    const prevPage = docIdx > 0 ? orderedDocs[docIdx - 1] : undefined;
+    const isPrivate = page.visibility === "private";
+    const scope = isPrivate ? fullScope : publicScope;
+    const pageForRender: PageRecord = {
+      ...page,
+      breadcrumbs: scope.breadcrumbsBySlug.get(page.slug) ?? [],
+      childPages: scope.childPagesBySlug.get(page.slug) ?? [],
+    };
+
+    const docIdx = scope.orderedDocs.findIndex((p) => p.slug === page.slug);
+    const prevPage = docIdx > 0 ? scope.orderedDocs[docIdx - 1] : undefined;
     const nextPage =
-      docIdx >= 0 && docIdx < orderedDocs.length - 1 ? orderedDocs[docIdx + 1] : undefined;
+      docIdx >= 0 && docIdx < scope.orderedDocs.length - 1 ? scope.orderedDocs[docIdx + 1] : undefined;
 
     let encryptedEnvelope = undefined;
     if (page.encrypted && vaultPassphrase) {
@@ -874,65 +1062,155 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
     }
 
     const html = renderPageHtml({
-      page,
+      page: pageForRender,
       site,
-      navGroups,
+      navGroups: scope.navGroups,
       prevPage,
       nextPage,
       hasCustomFontsCss,
       hasFavicon,
       devLiveReload: opts.devLiveReload,
-      homeCardsHtml: page.frontmatter.layout === "home" ? homeCardsHtml : undefined,
+      homeCardsHtml: page.frontmatter.layout === "home" ? scope.homeCardsHtml : undefined,
       encryptedEnvelope,
+      indexBasePath: isPrivate ? privateIndexBase : site.basePath,
+      homeHref: isPrivate ? privateIndexBase : site.basePath,
     });
     writeFileSync(outFile, html, "utf8");
   }
 
-  // Write local full-text search index (encrypted pages are strictly excluded)
-  const searchIndex: SearchIndexItem[] = pages
-    .filter((p) => !p.encrypted)
-    .map((p) => ({
-      title: p.frontmatter.title,
-      subtitle: p.frontmatter.subtitle,
-      url: p.url,
-      section: pageSectionTrail.get(p.slug) ?? sectionMeta.get(p.sectionKey)?.title ?? "笔记",
-      tags: p.frontmatter.tags ?? [],
-      headings: p.toc.map((t) => ({ id: t.id, text: t.text })),
-      excerpt: p.plainText.slice(0, 120),
-      content: p.plainText,
-    }));
-  writeFileSync(join(outDir, "search-index.json"), JSON.stringify(searchIndex), "utf8");
+  // Synthesize a full-library private landing page at `<basePath><privatePrefix>/` if not user-authored
+  if (shouldSynthesizePrivateHome && privateHomeOutRel) {
+    const privateHomeFile = join(outDir, privateHomeOutRel);
+    mkdirSync(dirname(privateHomeFile), { recursive: true });
+    const syntheticHome: PageRecord = {
+      filePath: "",
+      relPath: `${privatePrefix}/index.md`,
+      sectionKey: "_root",
+      slug: "__private_home__",
+      url: privateIndexBase,
+      frontmatter: {
+        title: `${site.title} · 私密总览`,
+        subtitle: site.subtitle,
+        description: "受保护的完整目录视图，包含公开与私密笔记。",
+        layout: "home",
+        banner: "gradient",
+        bannerStyle: "card",
+        visibility: "private",
+      },
+      rawBody: "",
+      macros: {},
+      html: "<p>此入口位于受保护子路径下，可一并浏览与全文检索公开及私密笔记。</p>",
+      toc: [],
+      plainText: "",
+      outboundLinks: [],
+      anchors: [],
+      backlinks: [],
+      breadcrumbs: [],
+      childPages: [],
+      wordCount: 0,
+      hasInlineNotes: false,
+      hasRuby: false,
+      visibility: "private",
+      encrypted: false,
+      wasSealed: false,
+    };
+    const html = renderPageHtml({
+      page: syntheticHome,
+      site,
+      navGroups: fullScope.navGroups,
+      hasCustomFontsCss,
+      hasFavicon,
+      devLiveReload: opts.devLiveReload,
+      homeCardsHtml: fullScope.homeCardsHtml,
+      indexBasePath: privateIndexBase,
+      homeHref: privateIndexBase,
+    });
+    writeFileSync(privateHomeFile, html, "utf8");
+  }
 
-  // Write compact anchor preview map for WikiLink hover popovers (no encrypted plaintext leaked)
-  const encryptedSlugs = new Set(pages.filter((p) => p.encrypted).map((p) => p.slug));
-  const linkPreviews: Record<string, LinkPreviewItem> = {};
-  for (const [key, target] of anchorIndex.entries()) {
-    if (encryptedSlugs.has(target.pageSlug)) {
-      if (key !== target.pageSlug) continue;
-      linkPreviews[key] = {
+  // Helper to build search index & link previews for a given visibility scope
+  const buildSearchIndex = (
+    scopedPages: PageRecord[],
+    sectionTrail: Map<string, string>,
+  ): SearchIndexItem[] =>
+    scopedPages
+      .filter((p) => !p.encrypted)
+      .map((p) => ({
+        title: p.frontmatter.title,
+        subtitle: p.frontmatter.subtitle,
+        url: p.url,
+        section: sectionTrail.get(p.slug) ?? sectionMeta.get(p.sectionKey)?.title ?? "笔记",
+        tags: p.frontmatter.tags ?? [],
+        headings: p.toc.map((t) => ({ id: t.id, text: t.text })),
+        excerpt: p.plainText.slice(0, 120),
+        content: p.plainText,
+      }));
+
+  const buildLinkPreviews = (
+    scopedAnchors: Map<string, AnchorTarget>,
+    scopedEncryptedSlugs: Set<string>,
+  ): Record<string, LinkPreviewItem> => {
+    const out: Record<string, LinkPreviewItem> = {};
+    for (const [key, target] of scopedAnchors.entries()) {
+      if (scopedEncryptedSlugs.has(target.pageSlug)) {
+        if (key !== target.pageSlug) continue;
+        out[key] = {
+          id: target.id,
+          pageSlug: target.pageSlug,
+          pageUrl: target.pageUrl,
+          pageTitle: target.pageTitle,
+          label: target.pageTitle,
+          kind: "encrypted",
+          excerpt: LOCKED_EXCERPT,
+        };
+        continue;
+      }
+      out[key] = {
         id: target.id,
         pageSlug: target.pageSlug,
         pageUrl: target.pageUrl,
         pageTitle: target.pageTitle,
-        label: target.pageTitle,
-        kind: "encrypted",
-        excerpt: LOCKED_EXCERPT,
+        label: target.label,
+        ...(target.labelHtml ? { labelHtml: target.labelHtml } : {}),
+        kind: target.kind,
+        excerpt: target.excerpt ?? "",
+        ...(target.excerptHtml ? { excerptHtml: target.excerptHtml } : {}),
       };
-      continue;
     }
-    linkPreviews[key] = {
-      id: target.id,
-      pageSlug: target.pageSlug,
-      pageUrl: target.pageUrl,
-      pageTitle: target.pageTitle,
-      label: target.label,
-      ...(target.labelHtml ? { labelHtml: target.labelHtml } : {}),
-      kind: target.kind,
-      excerpt: target.excerpt ?? "",
-      ...(target.excerptHtml ? { excerptHtml: target.excerptHtml } : {}),
-    };
+    return out;
+  };
+
+  // Write public-only search index and link previews at site root
+  const publicEncryptedSlugs = new Set(
+    publicPages.filter((p) => p.encrypted).map((p) => p.slug),
+  );
+  writeFileSync(
+    join(outDir, "search-index.json"),
+    JSON.stringify(buildSearchIndex(publicPages, publicScope.pageSectionTrail)),
+    "utf8",
+  );
+  writeFileSync(
+    join(outDir, "link-previews.json"),
+    JSON.stringify(buildLinkPreviews(publicAnchorIndex, publicEncryptedSlugs)),
+    "utf8",
+  );
+
+  // Write full (public + private) search index and link previews under `<privatePrefix>/`
+  if (hasAnyPrivate && privatePrefix) {
+    const privateOutDir = join(outDir, privatePrefix);
+    mkdirSync(privateOutDir, { recursive: true });
+    const allEncryptedSlugs = new Set(pages.filter((p) => p.encrypted).map((p) => p.slug));
+    writeFileSync(
+      join(privateOutDir, "search-index.json"),
+      JSON.stringify(buildSearchIndex(pages, fullScope.pageSectionTrail)),
+      "utf8",
+    );
+    writeFileSync(
+      join(privateOutDir, "link-previews.json"),
+      JSON.stringify(buildLinkPreviews(anchorIndex, allEncryptedSlugs)),
+      "utf8",
+    );
   }
-  writeFileSync(join(outDir, "link-previews.json"), JSON.stringify(linkPreviews), "utf8");
 
   return {
     site,

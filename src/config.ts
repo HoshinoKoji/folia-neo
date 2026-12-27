@@ -110,6 +110,7 @@ export const defaultSiteConfig: SiteConfig = {
   description: "A lightweight Bun-powered fluid static notes engine.",
   lang: "zh-CN",
   basePath: "/",
+  privatePrefix: "private",
   defaultTheme: "pastel",
   themes: [
     { id: "pastel", label: "柔雾粉蓝", swatch: ["#5b7fa6", "#c47c94"] },
@@ -163,6 +164,12 @@ export function normalizeBasePath(raw?: string): string {
   if (!raw || raw === "/") return "/";
   const trimmed = raw.replace(/^\/+|\/+$/g, "");
   return `/${trimmed}/`;
+}
+
+export function normalizePrivatePrefix(raw?: string): string {
+  if (raw === undefined) return defaultSiteConfig.privatePrefix;
+  const trimmed = raw.trim().replace(/^\/+|\/+$/g, "");
+  return trimmed;
 }
 
 export function defineConfig(config: UserSiteConfig): UserSiteConfig {
@@ -270,6 +277,7 @@ export async function loadSiteConfig(
     ...defaultSiteConfig,
     ...userCfg,
     basePath: normalizeBasePath(envBase),
+    privatePrefix: normalizePrivatePrefix(userCfg.privatePrefix),
     themes: userCfg.themes ?? defaultSiteConfig.themes,
     appearance: {
       typeset: userCfg.appearance?.typeset === "justify" || userCfg.appearance?.typeset === "ragged"

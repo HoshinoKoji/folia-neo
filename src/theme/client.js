@@ -21,6 +21,7 @@
   const defaultScale = root.dataset.defaultScale || "normal";
   const defaultMathTitle = root.dataset.defaultMathTitle || "plain";
   const basePath = root.dataset.basePath || "/";
+  const indexBase = root.dataset.indexBase || basePath;
 
   // Storage helpers with graceful one-time fallback from legacy hoshino-* keys
   const readPref = (key, legacyKey) => {
@@ -1905,7 +1906,7 @@
   const loadPreviews = async () => {
     if (previewsData !== null) return previewsData;
     if (!previewsPromise) {
-      previewsPromise = fetch(`${basePath}link-previews.json`)
+      previewsPromise = fetch(`${indexBase}link-previews.json`)
         .then((res) => (res.ok ? res.json() : {}))
         .then((data) => {
           previewsData = data && typeof data === "object" ? data : {};
@@ -2139,7 +2140,7 @@
   const loadIndex = async () => {
     if (searchData) return searchData;
     try {
-      const res = await fetch(`${basePath}search-index.json`);
+      const res = await fetch(`${indexBase}search-index.json`);
       searchData = await res.json();
     } catch {
       searchData = [];

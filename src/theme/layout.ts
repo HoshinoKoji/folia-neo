@@ -88,6 +88,10 @@ export interface RenderPageOptions {
   devLiveReload?: boolean;
   homeCardsHtml?: string;
   encryptedEnvelope?: VaultEnvelope;
+  /** Base path for search-index.json and link-previews.json (defaults to site.basePath) */
+  indexBasePath?: string;
+  /** Target URL for the topbar brand link (defaults to site.basePath) */
+  homeHref?: string;
 }
 
 export function renderTocListItemsHtml(tocItems: TocItem[]): string {
@@ -128,13 +132,17 @@ function renderNavItems(items: NavItem[], activeSlug: string): string {
     .map((item) => {
       const hasChildren = Boolean(item.children && item.children.length > 0);
       const isSelfActive = item.slug === activeSlug;
+      const privateBadge =
+        item.visibility === "private"
+          ? `<span class="nav-private" title="私密路径" aria-label="私密路径">私</span>`
+          : "";
       const lockBadge = item.encrypted
         ? `<span class="nav-lock" title="已加密" aria-label="已加密">🔒</span>`
         : "";
       const badge = item.badge
         ? `<span class="nav-badge">${escapeHtml(item.badge)}</span>`
         : "";
-      const trailingBadges = `${lockBadge}${badge}`;
+      const trailingBadges = `${privateBadge}${lockBadge}${badge}`;
 
       if (!hasChildren) {
         if (!item.url) return "";
@@ -162,6 +170,9 @@ export function renderPageHtml(opts: RenderPageOptions): string {
   const { page, site, navGroups, prevPage, nextPage, encryptedEnvelope } = opts;
   const fm = page.frontmatter;
   const base = site.basePath;
+  const indexBase = opts.indexBasePath ?? base;
+  const homeHref = opts.homeHref ?? base;
+  const isPrivate = page.visibility === "private";
   const isHome = fm.layout === "home";
   const isEncrypted = Boolean(encryptedEnvelope);
   const tocItems = isEncrypted ? [] : page.toc.filter((t) => t.level >= 2 && t.level <= 4);
@@ -312,15 +323,29 @@ export function renderPageHtml(opts: RenderPageOptions): string {
           <div class="subpages-grid">
             ${page.childPages
               .map((child) => {
+                const privateBadge =
+                  child.visibility === "private"
+                    ? `<span class="home-card-private" title="私密路径" aria-label="私密路径">私密</span>`
+                    : "";
+                const lockBadge = child.encrypted
+                  ? `<span class="home-card-lock" title="已加密" aria-label="已加密">🔒</span>`
+                  : "";
                 const extra = child.childCount
                   ? `<span class="home-card-count">${child.childCount} 篇子页</span>`
-                  : child.encrypted
-                    ? `<span class="home-card-lock" title="已加密" aria-label="已加密">🔒</span>`
-                    : child.badge
-                      ? `<span class="nav-badge">${escapeHtml(child.badge)}</span>`
-                      : "";
-                return `<a class="home-card subpage-card${child.encrypted ? " is-encrypted" : ""}" href="${escapeHtml(child.url)}">
-                  <span class="subpage-card-head"><span class="home-card-title">${escapeHtml(child.title)}</span>${extra}</span>
+                  : child.badge
+                    ? `<span class="nav-badge">${escapeHtml(child.badge)}</span>`
+                    : "";
+                const badges = [privateBadge, lockBadge, extra].filter(Boolean).join("");
+                const classes = [
+                  "home-card",
+                  "subpage-card",
+                  child.visibility === "private" ? "is-private" : "",
+                  child.encrypted ? "is-encrypted" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ");
+                return `<a class="${classes}" href="${escapeHtml(child.url)}">
+                  <span class="subpage-card-head"><span class="home-card-title">${escapeHtml(child.title)}</span>${badges ? `<span class="home-card-badges">${badges}</span>` : ""}</span>
                   ${child.description ? `<p class="home-card-desc">${escapeHtml(child.description)}</p>` : ""}
                 </a>`;
               })
@@ -657,12 +682,12 @@ export function renderPageHtml(opts: RenderPageOptions): string {
     : "";
 
   return `<!DOCTYPE html>
-<html lang="${escapeHtml(site.lang)}" style="--font-size:${initialFontSize}px" data-theme="${escapeHtml(fm.theme ?? site.defaultTheme)}" data-default-theme="${escapeHtml(site.defaultTheme)}" data-page-theme="${escapeHtml(fm.theme ?? "")}" data-typeset="${appDefaults.typeset}" data-default-typeset="${appDefaults.typeset}" data-punctuation="${appDefaults.punctuation}" data-default-punctuation="${appDefaults.punctuation}" data-surface="${escapeHtml(appDefaults.surface)}" data-default-surface="${escapeHtml(appDefaults.surface)}" data-unit-callout="${escapeHtml(initialUnits.callout)}" data-default-unit-callout="${escapeHtml(initialUnits.callout)}" data-unit-math="${escapeHtml(initialUnits.mathEnv)}" data-default-unit-math="${escapeHtml(initialUnits.mathEnv)}" data-unit-timeline="${escapeHtml(initialUnits.timeline)}" data-default-unit-timeline="${escapeHtml(initialUnits.timeline)}" data-unit-container="${escapeHtml(initialUnits.container)}" data-default-unit-container="${escapeHtml(initialUnits.container)}" data-unit-wikilink="${escapeHtml(initialUnits.wikilink)}" data-default-unit-wikilink="${escapeHtml(initialUnits.wikilink)}" data-font="${escapeHtml(initialFont)}" data-default-font="${escapeHtml(appDefaults.font)}" data-page-font="${escapeHtml(fm.fontStyle ?? "")}" data-font-size="${initialFontSize}" data-default-font-size="${initialFontSize}" data-scale="${escapeHtml(appDefaults.scale)}" data-default-scale="${escapeHtml(appDefaults.scale)}" data-math-title="${escapeHtml(appDefaults.mathTitle)}" data-default-math-title="${escapeHtml(appDefaults.mathTitle)}" data-base-path="${escapeHtml(base)}"${isEncrypted ? ` data-encrypted="true" data-page-slug="${escapeHtml(page.slug)}"` : ""}>
+<html lang="${escapeHtml(site.lang)}" style="--font-size:${initialFontSize}px" data-theme="${escapeHtml(fm.theme ?? site.defaultTheme)}" data-default-theme="${escapeHtml(site.defaultTheme)}" data-page-theme="${escapeHtml(fm.theme ?? "")}" data-typeset="${appDefaults.typeset}" data-default-typeset="${appDefaults.typeset}" data-punctuation="${appDefaults.punctuation}" data-default-punctuation="${appDefaults.punctuation}" data-surface="${escapeHtml(appDefaults.surface)}" data-default-surface="${escapeHtml(appDefaults.surface)}" data-unit-callout="${escapeHtml(initialUnits.callout)}" data-default-unit-callout="${escapeHtml(initialUnits.callout)}" data-unit-math="${escapeHtml(initialUnits.mathEnv)}" data-default-unit-math="${escapeHtml(initialUnits.mathEnv)}" data-unit-timeline="${escapeHtml(initialUnits.timeline)}" data-default-unit-timeline="${escapeHtml(initialUnits.timeline)}" data-unit-container="${escapeHtml(initialUnits.container)}" data-default-unit-container="${escapeHtml(initialUnits.container)}" data-unit-wikilink="${escapeHtml(initialUnits.wikilink)}" data-default-unit-wikilink="${escapeHtml(initialUnits.wikilink)}" data-font="${escapeHtml(initialFont)}" data-default-font="${escapeHtml(appDefaults.font)}" data-page-font="${escapeHtml(fm.fontStyle ?? "")}" data-font-size="${initialFontSize}" data-default-font-size="${initialFontSize}" data-scale="${escapeHtml(appDefaults.scale)}" data-default-scale="${escapeHtml(appDefaults.scale)}" data-math-title="${escapeHtml(appDefaults.mathTitle)}" data-default-math-title="${escapeHtml(appDefaults.mathTitle)}" data-base-path="${escapeHtml(base)}" data-index-base="${escapeHtml(indexBase)}" data-visibility="${escapeHtml(page.visibility)}"${isEncrypted ? ` data-encrypted="true" data-page-slug="${escapeHtml(page.slug)}"` : ""}>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(pageTitle)}</title>
-  <meta name="description" content="${escapeHtml(description)}" />
+  <meta name="description" content="${escapeHtml(description)}" />${isPrivate ? '\n  <meta name="robots" content="noindex, nofollow" />' : ""}
   ${faviconLink}
   ${defaultTemplatesScript}
   ${antiFoucScript}
@@ -675,7 +700,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
   <header class="topbar">
     <div class="topbar-left">
       <button class="icon-btn icon-btn-circle menu-btn" id="menu-toggle" type="button" aria-label="切换侧边栏" title="收起或展开侧边栏" aria-expanded="true"><svg class="icon-svg" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" focusable="false"><line x1="2.5" y1="4" x2="13.5" y2="4" /><line x1="2.5" y1="8" x2="13.5" y2="8" /><line x1="2.5" y1="12" x2="13.5" y2="12" /></svg></button>
-      <a class="brand" href="${escapeHtml(base)}">${escapeHtml(site.title)}</a>
+      <a class="brand" href="${escapeHtml(homeHref)}">${escapeHtml(site.title)}</a>
     </div>
     <div class="topbar-right">
       <button class="search-trigger" id="search-trigger" type="button" aria-label="搜索笔记">
