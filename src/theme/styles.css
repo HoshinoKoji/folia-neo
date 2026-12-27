@@ -4401,32 +4401,6 @@ body:not([data-callout-style="left"]) .widget-timeline .callout.callout-style-pl
   padding-left: 0;
 }
 
-.nav-private,
-.home-card-private {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 0.68rem;
-  font-family: var(--font-sans);
-  font-weight: 500;
-  line-height: 1.35;
-  color: var(--primary-deep);
-  background: color-mix(in srgb, var(--primary) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--primary) 24%, transparent);
-  flex-shrink: 0;
-}
-
-.nav-private {
-  margin-left: auto;
-}
-
-.nav-private + .nav-lock,
-.nav-private + .nav-badge {
-  margin-left: 4px;
-  padding-left: 0;
-}
-
 .home-card-lock {
   font-size: 0.85rem;
 }

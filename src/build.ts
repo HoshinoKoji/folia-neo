@@ -893,14 +893,10 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
         const countBadge = card.count
           ? `<span class="home-card-count">${card.count} 篇</span>`
           : "";
-        const privateBadge =
-          card.visibility === "private"
-            ? `<span class="home-card-private" title="私密路径" aria-label="私密路径">私密</span>`
-            : "";
         const lockBadge = card.encrypted
           ? `<span class="home-card-lock" title="已加密" aria-label="已加密">🔒</span>`
           : "";
-        const metaBadges = [privateBadge, lockBadge, countBadge].filter(Boolean).join("");
+        const metaBadges = [lockBadge, countBadge].filter(Boolean).join("");
         const classes = [
           "home-card",
           card.visibility === "private" ? "is-private" : "",

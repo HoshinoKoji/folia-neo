@@ -132,17 +132,13 @@ function renderNavItems(items: NavItem[], activeSlug: string): string {
     .map((item) => {
       const hasChildren = Boolean(item.children && item.children.length > 0);
       const isSelfActive = item.slug === activeSlug;
-      const privateBadge =
-        item.visibility === "private"
-          ? `<span class="nav-private" title="私密路径" aria-label="私密路径">私</span>`
-          : "";
       const lockBadge = item.encrypted
         ? `<span class="nav-lock" title="已加密" aria-label="已加密">🔒</span>`
         : "";
       const badge = item.badge
         ? `<span class="nav-badge">${escapeHtml(item.badge)}</span>`
         : "";
-      const trailingBadges = `${privateBadge}${lockBadge}${badge}`;
+      const trailingBadges = `${lockBadge}${badge}`;
 
       if (!hasChildren) {
         if (!item.url) return "";
@@ -323,10 +319,6 @@ export function renderPageHtml(opts: RenderPageOptions): string {
           <div class="subpages-grid">
             ${page.childPages
               .map((child) => {
-                const privateBadge =
-                  child.visibility === "private"
-                    ? `<span class="home-card-private" title="私密路径" aria-label="私密路径">私密</span>`
-                    : "";
                 const lockBadge = child.encrypted
                   ? `<span class="home-card-lock" title="已加密" aria-label="已加密">🔒</span>`
                   : "";
@@ -335,7 +327,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
                   : child.badge
                     ? `<span class="nav-badge">${escapeHtml(child.badge)}</span>`
                     : "";
-                const badges = [privateBadge, lockBadge, extra].filter(Boolean).join("");
+                const badges = [lockBadge, extra].filter(Boolean).join("");
                 const classes = [
                   "home-card",
                   "subpage-card",
