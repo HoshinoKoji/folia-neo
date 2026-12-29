@@ -308,6 +308,7 @@ hidden: true
 
     const dom1 = makeDom(letterHtml);
     const vaultApi = (dom1.window as unknown as { FoliaVault: { unlock: (p: string, r?: boolean) => Promise<boolean>; lock: () => void } }).FoliaVault;
+    expect((dom1.document.getElementById("toc-toggle") as HTMLElement | null)?.hidden).toBe(true);
 
     // Wrong passphrase stays locked and shows error
     expect(await vaultApi.unlock("wrong-key", true)).toBe(false);
@@ -327,6 +328,7 @@ hidden: true
     expect(dom1.document.querySelector("[data-vault-subtitle]")?.textContent).toBe("仅限本人可见的副标题");
     expect(dom1.document.querySelector("[data-vault-tags]")?.textContent).toContain("机密标签");
     expect(dom1.document.querySelector("[data-vault-toc-list]")?.textContent).toContain("心底的秘密小节");
+    expect((dom1.document.getElementById("toc-toggle") as HTMLElement | null)?.hidden).toBe(false);
     expect(dom1.document.querySelector(".shell")?.classList.contains("no-toc")).toBe(false);
     expect(sessionMap.get("folia-vault-passphrase")).toBe(pass);
 
@@ -335,6 +337,7 @@ hidden: true
     const dom2 = makeDom(hiddenHtml);
     await new Promise((r) => setTimeout(r, 80));
     expect(dom2.document.documentElement.dataset.vaultState).toBe("unlocked");
+    expect((dom2.document.getElementById("toc-toggle") as HTMLElement | null)?.hidden).toBe(true);
     expect(dom2.document.querySelector("[data-vault-body]")?.textContent).toContain(
       "只有直达链接才能访问的绝密内容",
     );
@@ -345,6 +348,10 @@ hidden: true
     expect(dom2.document.documentElement.dataset.vaultState).toBe("locked");
     expect(dom2.document.querySelector("[data-vault-body]")?.innerHTML).toBe("");
     expect(sessionMap.has("folia-vault-passphrase")).toBe(false);
+
+    // Re-locking a page with TOC hides #toc-toggle again
+    dom1.document.querySelector<HTMLButtonElement>("[data-vault-relock]")?.click();
+    expect((dom1.document.getElementById("toc-toggle") as HTMLElement | null)?.hidden).toBe(true);
 
     // 8. CLI decrypt restores editable plaintext
     const decRes = await runVaultCommand({

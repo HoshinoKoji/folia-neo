@@ -1007,4 +1007,104 @@ describe("Container & math environment title rendering", () => {
     expect(noteBadge.querySelector(".katex")).not.toBeNull();
     expect(noteBadge.textContent!.startsWith("[笔记] 关于")).toBe(true);
   });
+
+  test("supports collapsible desktop TOC with persistence, layout rules, and omit on pages without headings", async () => {
+    const siteRoot = makeTempDir("folia-toc-collapse-");
+    mkdirSync(join(siteRoot, "content"), { recursive: true });
+
+    writeFileSync(
+      join(siteRoot, "content/index.md"),
+      `---\ntitle: 首页\nlayout: home\n---\n## 首页小节\n首页不显示右侧目录。\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(siteRoot, "content/plain.md"),
+      `---\ntitle: 短笔记\n---\n没有二级标题的短笔记。\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(siteRoot, "content/long.md"),
+      `---\ntitle: 长笔记\n---\n## 第一节\n内容。\n\n### 子节\n更多内容。\n`,
+      "utf8",
+    );
+
+    const res = await buildSite({ rootDir: siteRoot, basePath: "/", skipFonts: true });
+    expect(res.warnings).toHaveLength(0);
+
+    const homeHtml = readFileSync(join(res.outDir, "index.html"), "utf8");
+    const plainHtml = readFileSync(join(res.outDir, "plain/index.html"), "utf8");
+    const longHtml = readFileSync(join(res.outDir, "long/index.html"), "utf8");
+    const css = readFileSync(join(res.outDir, "assets/styles.css"), "utf8");
+    const typesetSrc = readFileSync(join(res.outDir, "assets/typeset.js"), "utf8");
+    const clientSrc = readFileSync(join(res.outDir, "assets/client.js"), "utf8");
+
+    expect(homeHtml).not.toContain('id="toc-toggle"');
+    expect(plainHtml).not.toContain('id="toc-toggle"');
+    expect(longHtml).toContain('id="toc-toggle"');
+    expect(longHtml).toContain("data-toc-collapse");
+    expect(longHtml).toContain('localStorage.getItem("folia-toc")');
+    expect(css).toContain('[data-toc="collapsed"] .toc-col');
+    expect(css).toContain('[data-sidebar="collapsed"][data-toc="collapsed"] .shell');
+    expect(css).toContain("#toc-toggle[hidden]");
+    expect(typesetSrc).toContain('"data-toc"');
+
+    const runClient = (html: string, prefs: Map<string, string>) => {
+      const { document } = parseHTML(html);
+      const {
+        HTMLInputElement,
+        HTMLButtonElement,
+        HTMLImageElement,
+        HTMLTextAreaElement,
+        Element,
+        MutationObserver,
+      } = document.defaultView;
+      const env = {
+        document,
+        HTMLInputElement,
+        HTMLButtonElement,
+        HTMLImageElement,
+        HTMLTextAreaElement,
+        Element,
+        MutationObserver,
+        module: undefined,
+        setTimeout: () => 0,
+        window: { isSecureContext: true, matchMedia: () => ({ matches: false }), addEventListener() {} },
+        navigator: { clipboard: { writeText: () => Promise.resolve() } },
+        localStorage: {
+          getItem: (key: string) => prefs.get(key) ?? null,
+          setItem: (key: string, value: string) => prefs.set(key, value),
+          removeItem: (key: string) => prefs.delete(key),
+        },
+      };
+      new Function(...Object.keys(env), `${typesetSrc}\n${clientSrc}`)(...Object.values(env));
+      return document;
+    };
+
+    const prefs = new Map<string, string>();
+    const doc1 = runClient(longHtml, prefs);
+    const toggleBtn = doc1.getElementById("toc-toggle") as HTMLButtonElement;
+    const collapseBtn = doc1.querySelector("[data-toc-collapse]") as HTMLButtonElement;
+
+    expect(doc1.documentElement.dataset.toc).toBeUndefined();
+    expect(toggleBtn.getAttribute("aria-expanded")).toBe("true");
+
+    toggleBtn.click();
+    expect(doc1.documentElement.dataset.toc).toBe("collapsed");
+    expect(toggleBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(prefs.get("folia-toc")).toBe("collapsed");
+
+    toggleBtn.click();
+    expect(doc1.documentElement.dataset.toc).toBeUndefined();
+    expect(toggleBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(prefs.get("folia-toc")).toBe("expanded");
+
+    collapseBtn.click();
+    expect(doc1.documentElement.dataset.toc).toBe("collapsed");
+    expect(toggleBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(prefs.get("folia-toc")).toBe("collapsed");
+
+    const doc2 = runClient(longHtml, prefs);
+    expect(doc2.documentElement.dataset.toc).toBe("collapsed");
+    expect(doc2.getElementById("toc-toggle")?.getAttribute("aria-expanded")).toBe("false");
+  });
 });

@@ -1577,6 +1577,36 @@
   mobileNavMq.addEventListener?.("change", syncMenuBtnState);
   syncMenuBtnState();
 
+  // 3b. Desktop right-side TOC toggle
+  const tocToggleBtn = document.getElementById("toc-toggle");
+  const syncTocBtnState = () => {
+    if (!tocToggleBtn) return;
+    const collapsed = root.dataset.toc === "collapsed";
+    tocToggleBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    tocToggleBtn.title = collapsed ? "展开本页目录" : "收起本页目录";
+  };
+  const setTocCollapsed = (collapsed) => {
+    if (collapsed) {
+      root.dataset.toc = "collapsed";
+    } else {
+      delete root.dataset.toc;
+    }
+    writePref("folia-toc", collapsed ? "collapsed" : "expanded");
+    syncTocBtnState();
+  };
+  if (readPref("folia-toc") === "collapsed") {
+    root.dataset.toc = "collapsed";
+  }
+  tocToggleBtn?.addEventListener("click", () => {
+    setTocCollapsed(root.dataset.toc !== "collapsed");
+  });
+  document.querySelectorAll("[data-toc-collapse]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setTocCollapsed(true);
+    });
+  });
+  syncTocBtnState();
+
   // 4. Sidebar collapsible section groups & nested subpage branches
   const navGroups = Array.from(document.querySelectorAll(".nav-group[data-nav-group]"));
   const navBranches = Array.from(document.querySelectorAll(".nav-branch[data-nav-branch]"));

@@ -215,14 +215,19 @@ export function renderPageHtml(opts: RenderPageOptions): string {
 
   const tocListItemsHtml = renderTocListItemsHtml(tocItems);
 
+  const tocHeaderHtml = `<div class="toc-header">
+          <div class="toc-title">本页目录</div>
+          <button class="toc-collapse-btn" type="button" data-toc-collapse aria-label="收起本页目录" title="收起本页目录"><svg class="icon-svg" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="6 4 10 8 6 12" /><line x1="12.5" y1="3.5" x2="12.5" y2="12.5" /></svg></button>
+        </div>`;
+
   const tocHtml = isEncrypted
     ? `<aside class="toc-col" aria-label="本页大纲" data-vault-toc-col hidden>
-        <div class="toc-title">本页目录</div>
+        ${tocHeaderHtml}
         <ul class="toc-list" data-vault-toc-list></ul>
       </aside>`
     : showToc
       ? `<aside class="toc-col" aria-label="本页大纲">
-        <div class="toc-title">本页目录</div>
+        ${tocHeaderHtml}
         <ul class="toc-list">
           ${tocListItemsHtml}
         </ul>
@@ -615,6 +620,11 @@ export function renderPageHtml(opts: RenderPageOptions): string {
     </div>
   </div>`;
 
+  const tocToggleHtml =
+    isEncrypted || showToc
+      ? `<button class="icon-btn icon-btn-circle toc-btn" id="toc-toggle" type="button" aria-label="切换本页目录" title="收起或展开本页目录" aria-expanded="true"${isEncrypted ? " hidden" : ""}><svg class="icon-svg" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" focusable="false"><line x1="2.5" y1="4" x2="13.5" y2="4" /><line x1="5.5" y1="8" x2="13.5" y2="8" /><line x1="5.5" y1="12" x2="11.5" y2="12" /><circle cx="2.75" cy="8" r="0.75" fill="currentColor" stroke="none" /><circle cx="2.75" cy="12" r="0.75" fill="currentColor" stroke="none" /></svg></button>`
+      : "";
+
   const notesToggleHtml = isEncrypted
     ? `<button class="icon-btn" id="notes-toggle" type="button" aria-pressed="false" title="展开或折叠古籍夹注" hidden>夹注</button>`
     : page.hasInlineNotes
@@ -665,7 +675,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
   const safeDefaultTemplatesJson = JSON.stringify(appDefaults.templates).replace(/</g, "\\u003c");
   const defaultTemplatesScript = `<script id="folia-default-templates" type="application/json">${safeDefaultTemplatesJson}</script>`;
 
-  const antiFoucScript = `<script>(()=>{try{var d=document.documentElement,m=localStorage.getItem("folia-mode")||localStorage.getItem("hoshino-mode");d.dataset.mode=m==="dark"||m==="light"?m:(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");d.dataset.theme=d.dataset.pageTheme||localStorage.getItem("folia-theme")||localStorage.getItem("hoshino-theme")||d.dataset.defaultTheme||"pastel";var pm={editorial:{callout:"editorial",mathEnv:"editorial",timeline:"editorial",container:"editorial",wikilink:"pill"},boxed:{callout:"boxed",mathEnv:"boxed",timeline:"boxed",container:"boxed",wikilink:"pill"},paper:{callout:"plain",mathEnv:"plain",timeline:"editorial",container:"plain",wikilink:"underline"}};var ps=localStorage.getItem("folia-punctuation");if(ps==="fullwidth"||ps==="halfwidth")d.dataset.punctuation=ps;var ts=localStorage.getItem("folia-typeset");if(ts==="off"||ts==="justify"||ts==="ragged")d.dataset.typeset=ts;var ss=localStorage.getItem("folia-surface");var su=localStorage.getItem("folia-units");var defU={callout:d.dataset.defaultUnitCallout||"editorial",mathEnv:d.dataset.defaultUnitMath||"editorial",timeline:d.dataset.defaultUnitTimeline||"editorial",container:d.dataset.defaultUnitContainer||"editorial",wikilink:d.dataset.defaultUnitWikilink||"pill"};var u=ss&&pm[ss]?Object.assign({},pm[ss]):Object.assign({},defU);if(su){var pu=JSON.parse(su);if(pu&&typeof pu==="object")Object.assign(u,pu);}d.dataset.surface=ss||d.dataset.defaultSurface||"editorial";d.dataset.unitCallout=u.callout;d.dataset.unitMath=u.mathEnv;d.dataset.unitTimeline=u.timeline;d.dataset.unitContainer=u.container;d.dataset.unitWikilink=u.wikilink;d.dataset.font=d.dataset.pageFont||localStorage.getItem("folia-font")||d.dataset.defaultFont||"serif";var fs=Number(localStorage.getItem("folia-font-size")||d.dataset.defaultFontSize||16.5);if(Number.isFinite(fs)&&fs>=13&&fs<=22){fs=Math.round(fs*2)/2;d.dataset.fontSize=String(fs);d.style.setProperty("--font-size",fs+"px");}d.dataset.scale=localStorage.getItem("folia-scale")||d.dataset.defaultScale||"normal";d.dataset.mathTitle=localStorage.getItem("folia-math-title")||d.dataset.defaultMathTitle||"plain";if(localStorage.getItem("folia-sidebar")==="collapsed")d.dataset.sidebar="collapsed";var rt=localStorage.getItem("folia-templates");if(rt){var tp=JSON.parse(rt);if(tp&&typeof tp.mathTitle==="string"&&tp.mathTitle.trim())d.dataset.mathTitle="custom";}}catch{}})();</script>`;
+  const antiFoucScript = `<script>(()=>{try{var d=document.documentElement,m=localStorage.getItem("folia-mode")||localStorage.getItem("hoshino-mode");d.dataset.mode=m==="dark"||m==="light"?m:(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");d.dataset.theme=d.dataset.pageTheme||localStorage.getItem("folia-theme")||localStorage.getItem("hoshino-theme")||d.dataset.defaultTheme||"pastel";var pm={editorial:{callout:"editorial",mathEnv:"editorial",timeline:"editorial",container:"editorial",wikilink:"pill"},boxed:{callout:"boxed",mathEnv:"boxed",timeline:"boxed",container:"boxed",wikilink:"pill"},paper:{callout:"plain",mathEnv:"plain",timeline:"editorial",container:"plain",wikilink:"underline"}};var ps=localStorage.getItem("folia-punctuation");if(ps==="fullwidth"||ps==="halfwidth")d.dataset.punctuation=ps;var ts=localStorage.getItem("folia-typeset");if(ts==="off"||ts==="justify"||ts==="ragged")d.dataset.typeset=ts;var ss=localStorage.getItem("folia-surface");var su=localStorage.getItem("folia-units");var defU={callout:d.dataset.defaultUnitCallout||"editorial",mathEnv:d.dataset.defaultUnitMath||"editorial",timeline:d.dataset.defaultUnitTimeline||"editorial",container:d.dataset.defaultUnitContainer||"editorial",wikilink:d.dataset.defaultUnitWikilink||"pill"};var u=ss&&pm[ss]?Object.assign({},pm[ss]):Object.assign({},defU);if(su){var pu=JSON.parse(su);if(pu&&typeof pu==="object")Object.assign(u,pu);}d.dataset.surface=ss||d.dataset.defaultSurface||"editorial";d.dataset.unitCallout=u.callout;d.dataset.unitMath=u.mathEnv;d.dataset.unitTimeline=u.timeline;d.dataset.unitContainer=u.container;d.dataset.unitWikilink=u.wikilink;d.dataset.font=d.dataset.pageFont||localStorage.getItem("folia-font")||d.dataset.defaultFont||"serif";var fs=Number(localStorage.getItem("folia-font-size")||d.dataset.defaultFontSize||16.5);if(Number.isFinite(fs)&&fs>=13&&fs<=22){fs=Math.round(fs*2)/2;d.dataset.fontSize=String(fs);d.style.setProperty("--font-size",fs+"px");}d.dataset.scale=localStorage.getItem("folia-scale")||d.dataset.defaultScale||"normal";d.dataset.mathTitle=localStorage.getItem("folia-math-title")||d.dataset.defaultMathTitle||"plain";if(localStorage.getItem("folia-sidebar")==="collapsed")d.dataset.sidebar="collapsed";if(localStorage.getItem("folia-toc")==="collapsed")d.dataset.toc="collapsed";var rt=localStorage.getItem("folia-templates");if(rt){var tp=JSON.parse(rt);if(tp&&typeof tp.mathTitle==="string"&&tp.mathTitle.trim())d.dataset.mathTitle="custom";}}catch{}})();</script>`;
 
   const customCalloutsStyle = buildCustomCalloutsStyle(site.callouts);
 
@@ -707,6 +717,7 @@ export function renderPageHtml(opts: RenderPageOptions): string {
         ${appearancePanelHtml}
       </div>
       <button class="icon-btn icon-btn-circle" id="mode-toggle" type="button" aria-label="切换明暗模式" title="切换明暗模式"><svg class="icon-svg icon-sun" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="3" /><line x1="8" y1="1.75" x2="8" y2="3" /><line x1="8" y1="13" x2="8" y2="14.25" /><line x1="1.75" y1="8" x2="3" y2="8" /><line x1="13" y1="8" x2="14.25" y2="8" /><line x1="3.58" y1="3.58" x2="4.46" y2="4.46" /><line x1="11.54" y1="11.54" x2="12.42" y2="12.42" /><line x1="12.42" y1="3.58" x2="11.54" y2="4.46" /><line x1="4.46" y1="11.54" x2="3.58" y2="12.42" /></svg><svg class="icon-svg icon-moon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 2.5a3.9 3.9 0 0 0 5.5 5.5A5.5 5.5 0 1 1 8 2.5Z" /></svg></button>
+      ${tocToggleHtml}
     </div>
   </header>
 

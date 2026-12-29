@@ -134,6 +134,7 @@ function initVault(): void {
   const shellEl = document.querySelector<HTMLElement>(".shell");
   const notesToggleBtn = document.getElementById("notes-toggle");
   const rubyToggleBtn = document.getElementById("ruby-toggle");
+  const tocToggleBtn = document.getElementById("toc-toggle");
 
   let busy = false;
 
@@ -206,12 +207,14 @@ function initVault(): void {
     if (payload.tocCount > 0 && payload.tocHtml) {
       if (tocList) tocList.innerHTML = payload.tocHtml;
       if (tocCol) tocCol.hidden = false;
+      if (tocToggleBtn) tocToggleBtn.hidden = false;
       if (mobileTocList) mobileTocList.innerHTML = payload.tocHtml;
       if (mobileTocLabel) mobileTocLabel.textContent = `本页目录（${payload.tocCount}）`;
       if (mobileToc) mobileToc.hidden = false;
       shellEl?.classList.remove("no-toc");
     } else {
       if (tocCol) tocCol.hidden = true;
+      if (tocToggleBtn) tocToggleBtn.hidden = true;
       if (mobileToc) mobileToc.hidden = true;
       shellEl?.classList.add("no-toc");
     }
@@ -253,6 +256,7 @@ function initVault(): void {
     }
     if (tocList) tocList.innerHTML = "";
     if (tocCol) tocCol.hidden = true;
+    if (tocToggleBtn) tocToggleBtn.hidden = true;
     if (mobileTocList) mobileTocList.innerHTML = "";
     if (mobileToc) {
       mobileToc.hidden = true;

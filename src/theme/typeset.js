@@ -567,7 +567,7 @@
       }
     }
     new MutationObserver(schedule).observe(root, { attributes: true, attributeFilter: [
-      "data-typeset", "data-punctuation", "data-theme", "data-font", "data-font-size", "data-scale", "data-sidebar",
+      "data-typeset", "data-punctuation", "data-theme", "data-font", "data-font-size", "data-scale", "data-sidebar", "data-toc",
       "data-surface", "data-unit-math", "data-unit-callout", "data-unit-container", "data-unit-wikilink",
     ] });
     const sizes = new WeakMap();
