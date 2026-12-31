@@ -2733,7 +2733,20 @@ details.mobile-toc[open] .callout-chevron::after {
   margin-top: 10px;
   font-family: var(--font-sans);
   font-size: 0.82rem;
+  line-height: 1.6;
   color: #5b697c;
+  text-align: left;
+}
+
+.diagram-caption p {
+  margin: 0;
+}
+
+.diagram-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius-sm);
 }
 
 .diagram-placeholder {
@@ -3705,10 +3718,12 @@ body.lightbox-open {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex: 1 1 auto;
+  min-height: 0;
   max-width: 100%;
-  max-height: calc(90vh - 54px);
+  width: 100%;
   border-radius: var(--radius-md);
-  overflow: auto;
+  overflow: hidden;
   box-shadow: var(--shadow-md);
 }
 
@@ -3721,27 +3736,51 @@ body.lightbox-open {
 .lightbox-img {
   display: block;
   max-width: min(90vw, 1120px);
-  max-height: calc(90vh - 64px);
+  max-height: 65vh;
   width: auto;
   height: auto;
+  object-fit: contain;
   border-radius: var(--radius-sm);
+  background: #ffffff;
+}
+
+.lightbox-content:has(.lightbox-caption[style*="none"]) .lightbox-img {
+  max-height: 86vh;
 }
 
 .lightbox-svg {
   display: block;
   width: min(86vw, 1020px);
   max-width: 100%;
-  max-height: calc(90vh - 110px);
+  max-height: 65vh;
   height: auto;
 }
 
+.lightbox-content:has(.lightbox-caption[style*="none"]) .lightbox-svg {
+  max-height: 84vh;
+}
+
 .lightbox-caption {
-  max-width: 720px;
-  text-align: center;
+  flex: 0 0 auto;
+  max-width: min(88vw, 900px);
+  max-height: 20vh;
+  overflow-y: auto;
+  padding: 4px 10px;
+  text-align: left;
   font-family: var(--font-sans);
-  font-size: 0.85rem;
-  line-height: 1.5;
+  font-size: 0.84rem;
+  line-height: 1.55;
   color: #edf1f7;
+}
+
+.lightbox-caption p {
+  margin: 0;
+}
+
+.lightbox-caption a {
+  color: #9dc8ff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* --------------------------------------------------------------------------

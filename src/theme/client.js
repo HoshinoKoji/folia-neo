@@ -1855,15 +1855,28 @@
     lightboxTrigger = null;
   };
 
-  const openLightbox = (node, captionText, isDiagram, trigger) => {
+  const openLightbox = (node, captionSource, isDiagram, trigger) => {
     const el = ensureLightbox();
     if (!lightboxStage || !lightboxCaption) return;
     lightboxTrigger = trigger || null;
     lightboxStage.innerHTML = "";
     lightboxStage.classList.toggle("is-diagram", Boolean(isDiagram));
     lightboxStage.appendChild(node);
-    lightboxCaption.textContent = captionText || "";
-    lightboxCaption.style.display = captionText ? "" : "none";
+    lightboxCaption.innerHTML = "";
+    let hasCaption = false;
+    if (captionSource instanceof Element) {
+      const cloned = captionSource.cloneNode(true);
+      if (cloned instanceof Element) {
+        while (cloned.firstChild) {
+          lightboxCaption.appendChild(cloned.firstChild);
+        }
+        hasCaption = Boolean(lightboxCaption.textContent?.trim());
+      }
+    } else if (typeof captionSource === "string" && captionSource.trim()) {
+      lightboxCaption.textContent = captionSource.trim();
+      hasCaption = true;
+    }
+    lightboxCaption.style.display = hasCaption ? "" : "none";
     el.classList.add("open");
     body.classList.add("lightbox-open");
     el.querySelector(".lightbox-close")?.focus({ preventScroll: true });
@@ -1888,9 +1901,8 @@
           }
         }
       }
-      const caption =
-        diagramCanvas.closest(".diagram-frame")?.querySelector(".diagram-caption")?.textContent?.trim() || "";
-      openLightbox(clone, caption, true, diagramCanvas);
+      const captionEl = diagramCanvas.closest(".diagram-frame")?.querySelector(".diagram-caption") || "";
+      openLightbox(clone, captionEl, true, diagramCanvas);
       return;
     }
 
@@ -1900,8 +1912,8 @@
       enlarged.src = proseImg.currentSrc || proseImg.src;
       enlarged.alt = proseImg.alt || "";
       enlarged.className = "lightbox-img";
-      const figcaption = proseImg.closest("figure")?.querySelector("figcaption")?.textContent?.trim();
-      const caption = figcaption || proseImg.alt?.trim() || "";
+      const figcaptionEl = proseImg.closest("figure")?.querySelector("figcaption");
+      const caption = figcaptionEl || proseImg.alt?.trim() || "";
       openLightbox(enlarged, caption, false, proseImg);
     }
   });
