@@ -28,7 +28,7 @@ export interface RenderMarkdownResult {
   html: string;
   toc: TocItem[];
   anchors: AnchorTarget[];
-  outboundLinks: { targetId: string; fromAnchor?: string; fromLabel?: string }[];
+  outboundLinks: { targetId: string; fromAnchor?: string; fromLabel?: string; fromLabelHtml?: string }[];
   hasInlineNotes: boolean;
   hasRuby: boolean;
   warnings: string[];
@@ -853,7 +853,7 @@ export function renderMarkdown(
   const warnings: string[] = [];
   const toc: TocItem[] = [];
   const anchors: AnchorTarget[] = [];
-  const outboundLinks: { targetId: string; fromAnchor?: string; fromLabel?: string }[] = [];
+  const outboundLinks: { targetId: string; fromAnchor?: string; fromLabel?: string; fromLabelHtml?: string }[] = [];
   const usedIds = new Set<string>();
   let hasInlineNotes = false;
 
@@ -1016,6 +1016,7 @@ export function renderMarkdown(
   // Track current heading section so outbound links know which entry cited them
   let currentSectionAnchor: string | undefined;
   let currentSectionLabel: string | undefined;
+  let currentSectionLabelHtml: string | undefined;
 
   const ensureUniqueId = (base: string): string => {
     let candidate = base;
@@ -1075,6 +1076,7 @@ export function renderMarkdown(
               cleanBracketedHeading(extractInlinePlainText(inlineTok, true)),
               options.macros,
             );
+        tok.meta = { headingId: primaryId, plainText, level, ...(tocHtml ? { labelHtml: tocHtml } : {}) };
         toc.push({
           id: primaryId,
           text: cleanedTocText,
@@ -1137,10 +1139,13 @@ export function renderMarkdown(
   // Heading renderer with anchor link + section context tracking
   md.renderer.rules.heading_open = (toks, idx, mdOpts, _env, self) => {
     const tok = toks[idx];
-    const meta = tok.meta as { headingId?: string; plainText?: string; level?: number } | undefined;
+    const meta = tok.meta as
+      | { headingId?: string; plainText?: string; level?: number; labelHtml?: string }
+      | undefined;
     if (meta?.headingId) {
       currentSectionAnchor = meta.headingId;
       currentSectionLabel = meta.plainText ? cleanBracketedHeading(meta.plainText) : undefined;
+      currentSectionLabelHtml = meta.labelHtml;
     }
     return self.renderToken(toks, idx, mdOpts);
   };
@@ -1181,6 +1186,7 @@ export function renderMarkdown(
       targetId,
       fromAnchor: currentSectionAnchor,
       fromLabel: currentSectionLabel,
+      ...(currentSectionLabelHtml ? { fromLabelHtml: currentSectionLabelHtml } : {}),
     });
 
     if (options.collectOnly) return "";

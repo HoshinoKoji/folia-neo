@@ -568,6 +568,7 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
           fromTitle: page.frontmatter.title,
           fromAnchor: link.fromAnchor,
           fromLabel: link.fromLabel,
+          ...(link.fromLabelHtml ? { fromLabelHtml: link.fromLabelHtml } : {}),
         });
       }
     }
@@ -1005,7 +1006,7 @@ export async function buildSite(opts: BuildOptions): Promise<BuildResult> {
     "已加密笔记输入口令解锁阅读重新锁定口令错误正在解密记住本次会话显示隐藏密钥",
     // Keep CJK halt punctuation and Source Han Serif ASCII punctuation in the subset.
     "（）［］｛｝、【】《》「」『』“”‘’〈〉〔〕〖〗〘〙〚〛〝〞〟·・——……!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~",
-    "本页目录导览搜索输入关键词匹配笔记夹注色板外观版面模板书页卡片论文衬线无紧中宽留白中点括号恢复默认配置情景预设柔雾拉丁手稿英式现代编号标签眉标证毕符日期格式复制导入应用关闭点分中文柔雾粉蓝经典藏青暖纸书卷上一篇下一篇引用了本页的记录脚注展开收起日志定理引理命题推论定义注记例证明复制已复制按月份跳转切换倒序正序共条记录章节回到顶部正文字号按单元拆调样式提示卡片数学环境时间线通用容器双链色条边框仅底色无底色流式顶线下划线子页面含篇目录",
+    "本页目录导览搜索输入关键词匹配笔记夹注色板外观版面模板书页卡片论文衬线无紧中宽留白中点括号恢复默认配置情景预设柔雾拉丁手稿英式现代编号标签眉标证毕符日期格式复制导入应用关闭点分中文柔雾粉蓝经典藏青暖纸书卷上一篇下一篇引用了本页的记录脚注展开收起日志定理引理命题推论定义注记例证明复制已复制按月份跳转切换倒序正序共条记录章节回到顶部正文字号按单元拆调样式提示卡片数学环境时间线通用容器双链色条边框仅底色无底色流式顶线下划线子页面含篇目录处首",
   ].join("\n");
 
   const jpCorpus = opts.skipFonts ? "" : collectJapaneseCorpus(pages);

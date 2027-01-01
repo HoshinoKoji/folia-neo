@@ -103,18 +103,72 @@ export function renderTocListItemsHtml(tocItems: TocItem[]): string {
     .join("\n");
 }
 
+interface BacklinkGroup {
+  fromSlug: string;
+  fromUrl: string;
+  fromTitle: string;
+  entries: BacklinkEntry[];
+}
+
 export function renderBacklinksHtml(backlinks: BacklinkEntry[]): string {
   if (backlinks.length === 0) return "";
+
+  const groups: BacklinkGroup[] = [];
+  const groupBySlug = new Map<string, BacklinkGroup>();
+  for (const entry of backlinks) {
+    let group = groupBySlug.get(entry.fromSlug);
+    if (!group) {
+      group = {
+        fromSlug: entry.fromSlug,
+        fromUrl: entry.fromUrl,
+        fromTitle: entry.fromTitle,
+        entries: [],
+      };
+      groupBySlug.set(entry.fromSlug, group);
+      groups.push(group);
+    }
+    group.entries.push(entry);
+  }
+
+  const totalRefsMeta =
+    backlinks.length > groups.length
+      ? `<span class="backlinks-total">共 ${backlinks.length} 处引用</span>`
+      : "";
+
+  const itemsHtml = groups
+    .map((group) => {
+      if (group.entries.length === 1) {
+        const entry = group.entries[0];
+        const href = entry.fromAnchor ? `${entry.fromUrl}#${entry.fromAnchor}` : entry.fromUrl;
+        const labelHtml = entry.fromLabel
+          ? (entry.fromLabelHtml ?? escapeHtml(entry.fromLabel))
+          : "";
+        return `<li class="backlinks-item backlinks-item-single"><a class="backlinks-row-link" href="${escapeHtml(href)}"><span class="backlinks-icon" aria-hidden="true">↩</span><span class="backlinks-row-text"><span class="backlinks-page-title">${escapeHtml(group.fromTitle)}</span>${labelHtml ? `<span class="backlinks-sep" aria-hidden="true">·</span><span class="backlinks-section-label">${labelHtml}</span>` : ""}</span></a></li>`;
+      }
+
+      const subItemsHtml = group.entries
+        .map((entry) => {
+          const href = entry.fromAnchor ? `${entry.fromUrl}#${entry.fromAnchor}` : entry.fromUrl;
+          const subLabel = entry.fromLabel
+            ? (entry.fromLabelHtml ?? escapeHtml(entry.fromLabel))
+            : entry.fromAnchor
+              ? escapeHtml(`#${entry.fromAnchor}`)
+              : `<span class="backlinks-sublink-root">页首正文</span>`;
+          return `<li><a class="backlinks-sublink" href="${escapeHtml(href)}"><span class="backlinks-sublink-bullet" aria-hidden="true"></span><span class="backlinks-sublink-label">${subLabel}</span></a></li>`;
+        })
+        .join("\n");
+
+      return `<li class="backlinks-item backlinks-item-group"><details class="backlinks-group"><summary class="backlinks-group-summary"><span class="backlinks-row-main"><span class="backlinks-icon" aria-hidden="true">↩</span><span class="backlinks-page-title">${escapeHtml(group.fromTitle)}</span></span><span class="backlinks-group-meta"><span class="backlinks-count">${group.entries.length} 处</span><span class="backlinks-chevron" aria-hidden="true"></span></span></summary><ul class="backlinks-sublist">${subItemsHtml}</ul></details></li>`;
+    })
+    .join("\n");
+
   return `<section class="backlinks-panel" aria-label="反向引用">
-          <h2 class="backlinks-title">引用了本页的记录（${backlinks.length}）</h2>
+          <div class="backlinks-head">
+            <h2 class="backlinks-title">引用了本页的记录（${groups.length}）</h2>
+            ${totalRefsMeta}
+          </div>
           <ul class="backlinks-list">
-            ${backlinks
-              .map((b) => {
-                const href = b.fromAnchor ? `${b.fromUrl}#${b.fromAnchor}` : b.fromUrl;
-                const text = b.fromLabel ? `${b.fromTitle} · ${b.fromLabel}` : b.fromTitle;
-                return `<li><a href="${escapeHtml(href)}"><span>↩</span><span>${escapeHtml(text)}</span></a></li>`;
-              })
-              .join("\n")}
+            ${itemsHtml}
           </ul>
         </section>`;
 }

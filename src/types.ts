@@ -251,6 +251,7 @@ export interface BacklinkEntry {
   fromTitle: string;
   fromAnchor?: string;
   fromLabel?: string;
+  fromLabelHtml?: string;
 }
 
 export interface NavItem {
@@ -286,7 +287,7 @@ export interface PageRecord {
   html: string;
   toc: TocItem[];
   plainText: string;
-  outboundLinks: { targetId: string; fromAnchor?: string; fromLabel?: string }[];
+  outboundLinks: { targetId: string; fromAnchor?: string; fromLabel?: string; fromLabelHtml?: string }[];
   anchors: AnchorTarget[];
   backlinks: BacklinkEntry[];
   breadcrumbs: BreadcrumbItem[];

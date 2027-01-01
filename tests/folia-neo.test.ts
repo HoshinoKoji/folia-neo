@@ -1107,4 +1107,99 @@ describe("Container & math environment title rendering", () => {
     expect(doc2.documentElement.dataset.toc).toBe("collapsed");
     expect(doc2.getElementById("toc-toggle")?.getAttribute("aria-expanded")).toBe("false");
   });
+
+  test("groups repeated in-page backlinks into default-collapsed list items and renders inline math section labels", async () => {
+    const root = makeTempDir("folia-backlinks-");
+    const contentDir = join(root, "content", "notes");
+    mkdirSync(contentDir, { recursive: true });
+
+    writeFileSync(
+      join(contentDir, "target.md"),
+      `---
+title: 目标页面
+---
+
+正文内容。
+`,
+      "utf8",
+    );
+
+    writeFileSync(
+      join(contentDir, "single-ref.md"),
+      `---
+title: 单次引用页
+---
+
+## 核心引理
+
+见 [[notes/target]]。
+`,
+      "utf8",
+    );
+
+    writeFileSync(
+      join(contentDir, "multi-ref.md"),
+      `---
+title: 多次引用页
+---
+
+开头先引用一次 [[notes/target]]。
+
+## 第一节
+
+这里又引用了一次 [[notes/target]]。
+
+## 第二节：概率核范畴 $\\mathsf{Stoch}$
+
+这里再引用一次 [[notes/target]]。
+`,
+      "utf8",
+    );
+
+    const outDir = join(root, "_site");
+    const result = await buildSite({ rootDir: root, outDir, skipFonts: true });
+    expect(result.warnings).toEqual([]);
+
+    const targetHtml = readFileSync(join(outDir, "notes/target/index.html"), "utf8");
+    const { document } = parseHTML(targetHtml);
+
+    const panel = document.querySelector(".backlinks-panel");
+    expect(panel).not.toBeNull();
+    expect(panel?.querySelector(".backlinks-title")?.textContent?.trim()).toBe(
+      "引用了本页的记录（2）",
+    );
+    expect(panel?.querySelector(".backlinks-total")?.textContent?.trim()).toBe("共 4 处引用");
+
+    const singleItems = panel?.querySelectorAll(".backlinks-item-single");
+    expect(singleItems?.length).toBe(1);
+    const singleLink = singleItems?.[0]?.querySelector("a.backlinks-row-link");
+    expect(singleLink?.getAttribute("href")).toBe("/notes/single-ref/#核心引理");
+    expect(singleLink?.querySelector(".backlinks-page-title")?.textContent?.trim()).toBe(
+      "单次引用页",
+    );
+    expect(singleLink?.querySelector(".backlinks-section-label")?.textContent?.trim()).toBe(
+      "核心引理",
+    );
+
+    const groupItems = panel?.querySelectorAll(".backlinks-item-group");
+    expect(groupItems?.length).toBe(1);
+    const details = groupItems?.[0]?.querySelector("details.backlinks-group");
+    expect(details).not.toBeNull();
+    expect(details?.hasAttribute("open")).toBe(false);
+    expect(details?.querySelector(".backlinks-page-title")?.textContent?.trim()).toBe(
+      "多次引用页",
+    );
+    expect(details?.querySelector(".backlinks-count")?.textContent?.trim()).toBe("3 处");
+
+    const sublinks = Array.from(details?.querySelectorAll("a.backlinks-sublink") ?? []);
+    expect(sublinks.length).toBe(3);
+    expect(sublinks[0]?.getAttribute("href")).toBe("/notes/multi-ref/");
+    expect(sublinks[0]?.textContent?.trim()).toBe("页首正文");
+    expect(sublinks[1]?.getAttribute("href")).toBe("/notes/multi-ref/#第一节");
+    expect(sublinks[1]?.textContent?.trim()).toBe("第一节");
+    expect(sublinks[2]?.getAttribute("href")).toContain("/notes/multi-ref/#");
+    expect(sublinks[2]?.querySelector(".katex")).not.toBeNull();
+    expect(sublinks[2]?.querySelector(".katex-error")).toBeNull();
+    expect(sublinks[2]?.querySelector(".katex-html")?.textContent).toBe("Stoch");
+  });
 });
